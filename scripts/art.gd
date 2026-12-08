@@ -1,0 +1,616 @@
+class_name Art
+## Every pixel in the game is painted here at runtime and cached as a texture.
+
+const OUTLINE := Color("#1a1423")
+const SPR := 24   # player sprite canvas size; feet sit at (12, 22)
+
+static var _cache: Dictionary = {}
+static var _font: ImageTexture = null
+static var _font_cols: Dictionary = {}
+
+const GLYPHS := {
+	"A": [0x7E, 0x11, 0x11, 0x11, 0x7E], "B": [0x7F, 0x49, 0x49, 0x49, 0x36],
+	"C": [0x3E, 0x41, 0x41, 0x41, 0x22], "D": [0x7F, 0x41, 0x41, 0x41, 0x3E],
+	"E": [0x7F, 0x49, 0x49, 0x49, 0x41], "F": [0x7F, 0x09, 0x09, 0x09, 0x01],
+	"G": [0x3E, 0x41, 0x49, 0x49, 0x7A], "H": [0x7F, 0x08, 0x08, 0x08, 0x7F],
+	"I": [0x00, 0x41, 0x7F, 0x41, 0x00], "J": [0x20, 0x40, 0x41, 0x3F, 0x01],
+	"K": [0x7F, 0x08, 0x14, 0x22, 0x41], "L": [0x7F, 0x40, 0x40, 0x40, 0x40],
+	"M": [0x7F, 0x02, 0x0C, 0x02, 0x7F], "N": [0x7F, 0x04, 0x08, 0x10, 0x7F],
+	"O": [0x3E, 0x41, 0x41, 0x41, 0x3E], "P": [0x7F, 0x09, 0x09, 0x09, 0x06],
+	"Q": [0x3E, 0x41, 0x51, 0x21, 0x5E], "R": [0x7F, 0x09, 0x19, 0x29, 0x46],
+	"S": [0x46, 0x49, 0x49, 0x49, 0x31], "T": [0x01, 0x01, 0x7F, 0x01, 0x01],
+	"U": [0x3F, 0x40, 0x40, 0x40, 0x3F], "V": [0x1F, 0x20, 0x40, 0x20, 0x1F],
+	"W": [0x3F, 0x40, 0x38, 0x40, 0x3F], "X": [0x63, 0x14, 0x08, 0x14, 0x63],
+	"Y": [0x07, 0x08, 0x70, 0x08, 0x07], "Z": [0x61, 0x51, 0x49, 0x45, 0x43],
+	"0": [0x3E, 0x51, 0x49, 0x45, 0x3E], "1": [0x00, 0x42, 0x7F, 0x40, 0x00],
+	"2": [0x42, 0x61, 0x51, 0x49, 0x46], "3": [0x21, 0x41, 0x45, 0x4B, 0x31],
+	"4": [0x18, 0x14, 0x12, 0x7F, 0x10], "5": [0x27, 0x45, 0x45, 0x45, 0x39],
+	"6": [0x3C, 0x4A, 0x49, 0x49, 0x30], "7": [0x01, 0x71, 0x09, 0x05, 0x03],
+	"8": [0x36, 0x49, 0x49, 0x49, 0x36], "9": [0x06, 0x49, 0x49, 0x29, 0x1E],
+	"!": [0x00, 0x00, 0x5F, 0x00, 0x00], ".": [0x00, 0x60, 0x60, 0x00, 0x00],
+	",": [0x00, 0x50, 0x30, 0x00, 0x00], ":": [0x00, 0x36, 0x36, 0x00, 0x00],
+	"-": [0x08, 0x08, 0x08, 0x08, 0x08], "'": [0x00, 0x05, 0x03, 0x00, 0x00],
+	"/": [0x20, 0x10, 0x08, 0x04, 0x02], "+": [0x08, 0x08, 0x3E, 0x08, 0x08],
+	"?": [0x02, 0x01, 0x51, 0x09, 0x06], ">": [0x41, 0x22, 0x14, 0x08, 0x00],
+	"<": [0x00, 0x08, 0x14, 0x22, 0x41], "=": [0x14, 0x14, 0x14, 0x14, 0x14],
+}
+
+
+# ---------------------------------------------------------------- text
+
+static func _ensure_font() -> void:
+	if _font != null:
+		return
+	var keys: Array = GLYPHS.keys()
+	var img := Image.create_empty(keys.size() * 6, 8, false, Image.FORMAT_RGBA8)
+	for i in keys.size():
+		var g: Array = GLYPHS[keys[i]]
+		_font_cols[keys[i]] = i
+		for x in 5:
+			var col: int = g[x]
+			for y in 8:
+				if col & (1 << y):
+					img.set_pixel(i * 6 + x, y, Color.WHITE)
+	_font = ImageTexture.create_from_image(img)
+
+
+static func text_width(s: String, scale := 1) -> int:
+	return maxi(0, s.length() * 6 - 1) * scale
+
+
+static func text(ci: CanvasItem, pos: Vector2, s: String, col := Color.WHITE, scale := 1, shadow := true) -> void:
+	_ensure_font()
+	if shadow:
+		_text_raw(ci, pos + Vector2(scale, scale), s, Color(0.05, 0.03, 0.1, col.a * 0.9), scale)
+	_text_raw(ci, pos, s, col, scale)
+
+
+static func text_c(ci: CanvasItem, center_x: float, y: float, s: String, col := Color.WHITE, scale := 1, shadow := true) -> void:
+	text(ci, Vector2(floorf(center_x - text_width(s, scale) / 2.0), y), s, col, scale, shadow)
+
+
+static func _text_raw(ci: CanvasItem, pos: Vector2, s: String, col: Color, scale: int) -> void:
+	var x := pos.x
+	for c in s:
+		if _font_cols.has(c):
+			var i: int = _font_cols[c]
+			ci.draw_texture_rect_region(_font, Rect2(x, pos.y, 5 * scale, 8 * scale), Rect2(i * 6, 0, 5, 8), col)
+		x += 6 * scale
+
+
+static func _img_text(img: Image, x: int, y: int, s: String, col: Color) -> void:
+	var cx := x
+	for c in s:
+		if GLYPHS.has(c):
+			var g: Array = GLYPHS[c]
+			for i in 5:
+				var bits: int = g[i]
+				for j in 8:
+					if bits & (1 << j):
+						img.set_pixel(cx + i, y + j, col)
+		cx += 6
+
+
+# ---------------------------------------------------------------- players
+
+static func _p(img: Image, x: int, y: int, w: int, h: int, c: Color) -> void:
+	img.fill_rect(Rect2i(x + 4, y + 2, w, h), c)
+
+
+static func _head(img: Image, species: String, f: String) -> void:
+	var k := Color("#1a1423")
+	var w := Color("#f7f4ea")
+	match species:
+		"frog":
+			var g := Color("#5ec25a")
+			var d := Color("#2f7f3f")
+			var l := Color("#c9e88c")
+			if f == "side":
+				_p(img, 3, 3, 10, 6, g)
+				_p(img, 4, 2, 7, 1, g)
+				_p(img, 8, 0, 4, 3, g)
+				_p(img, 9, 0, 3, 2, w)
+				_p(img, 10, 1, 2, 1, k)
+				_p(img, 7, 7, 6, 1, d)
+				_p(img, 8, 8, 5, 1, l)
+			else:
+				_p(img, 3, 3, 10, 6, g)
+				_p(img, 4, 2, 8, 1, g)
+				_p(img, 3, 0, 3, 3, g)
+				_p(img, 10, 0, 3, 3, g)
+				if f == "front":
+					_p(img, 3, 0, 3, 2, w)
+					_p(img, 10, 0, 3, 2, w)
+					_p(img, 4, 1, 1, 1, k)
+					_p(img, 11, 1, 1, 1, k)
+					_p(img, 5, 7, 6, 1, d)
+					_p(img, 4, 8, 8, 1, l)
+				else:
+					_p(img, 5, 5, 2, 1, d)
+					_p(img, 9, 6, 2, 1, d)
+		"fox":
+			var o := Color("#ec7f2f")
+			var dk := Color("#a34f1f")
+			if f == "side":
+				_p(img, 4, 3, 9, 6, o)
+				_p(img, 5, 2, 7, 1, o)
+				_p(img, 5, 1, 3, 1, o)
+				_p(img, 5, 0, 2, 1, dk)
+				_p(img, 11, 6, 4, 2, w)
+				_p(img, 14, 6, 1, 1, k)
+				_p(img, 10, 4, 1, 2, k)
+			else:
+				_p(img, 3, 3, 10, 6, o)
+				_p(img, 4, 2, 8, 1, o)
+				_p(img, 3, 1, 2, 1, o)
+				_p(img, 11, 1, 2, 1, o)
+				_p(img, 3, 0, 1, 1, dk)
+				_p(img, 12, 0, 1, 1, dk)
+				if f == "front":
+					_p(img, 5, 6, 6, 3, w)
+					_p(img, 7, 6, 2, 1, k)
+					_p(img, 5, 4, 1, 2, k)
+					_p(img, 10, 4, 1, 2, k)
+				else:
+					_p(img, 6, 5, 4, 2, dk)
+		"bot":
+			var s := Color("#b7bfcc")
+			var sd := Color("#6b7486")
+			var v := Color("#59e6f0")
+			if f == "side":
+				_p(img, 4, 2, 9, 7, s)
+				_p(img, 4, 8, 9, 1, sd)
+				_p(img, 9, 4, 4, 2, v)
+				_p(img, 5, 5, 2, 2, sd)
+				_p(img, 7, 0, 1, 2, sd)
+				_p(img, 7, 0, 1, 1, Color("#ff4d4d"))
+			else:
+				_p(img, 3, 2, 10, 7, s)
+				_p(img, 3, 8, 10, 1, sd)
+				_p(img, 7, 0, 2, 2, sd)
+				_p(img, 7, 0, 2, 1, Color("#ff4d4d"))
+				_p(img, 2, 4, 1, 3, sd)
+				_p(img, 13, 4, 1, 3, sd)
+				if f == "front":
+					_p(img, 4, 4, 8, 2, v)
+					_p(img, 5, 7, 6, 1, sd)
+				else:
+					_p(img, 5, 4, 6, 3, sd)
+		"mole":
+			var b := Color("#7a5236")
+			var lt := Color("#c79a73")
+			var pk := Color("#ef7f9a")
+			var hat := Color("#f6c52d")
+			var hd := Color("#b98a14")
+			if f == "side":
+				_p(img, 4, 3, 9, 6, b)
+				_p(img, 10, 6, 5, 2, lt)
+				_p(img, 14, 6, 1, 1, pk)
+				_p(img, 10, 4, 1, 1, k)
+				_p(img, 3, 3, 11, 1, hat)
+				_p(img, 4, 1, 9, 2, hat)
+				_p(img, 5, 1, 7, 1, hd)
+			else:
+				_p(img, 3, 3, 10, 6, b)
+				_p(img, 2, 3, 12, 1, hat)
+				_p(img, 3, 1, 10, 2, hat)
+				_p(img, 4, 1, 8, 1, hd)
+				if f == "front":
+					_p(img, 5, 6, 6, 3, lt)
+					_p(img, 7, 6, 2, 1, pk)
+					_p(img, 5, 4, 1, 1, k)
+					_p(img, 10, 4, 1, 1, k)
+					_p(img, 7, 1, 2, 2, Color("#fffbe0"))
+
+
+static func _skin(species: String) -> Color:
+	match species:
+		"frog": return Color("#5ec25a")
+		"fox": return Color("#ec7f2f")
+		"bot": return Color("#b7bfcc")
+	return Color("#7a5236")
+
+
+static func _body(img: Image, species: String, kit: Array, role: int, f: String, pose: String) -> void:
+	var k1: Color = kit[0]
+	var k2: Color = kit[1]
+	var skin := _skin(species)
+	var sock := Color("#f2f0e6")
+	var boot := Color("#2a2233")
+	var a := 0   # front-leg offset
+	var b := 0   # back-leg offset
+	var lift_a := 0
+	var lift_b := 0
+	match pose:
+		"run0":
+			a = 2; b = -2; lift_b = 1
+		"run1":
+			lift_a = 1
+		"run2":
+			a = -2; b = 2; lift_a = 1
+		"run3":
+			lift_b = 1
+		"kick":
+			a = 4; b = -1; lift_a = 2
+	if f == "side":
+		if species == "fox":
+			_p(img, 1, 10, 3, 2, Color("#ec7f2f"))
+			_p(img, 0, 9, 2, 2, Color("#f7f4ea"))
+		_p(img, 6 + b, 15, 2, 3 - lift_b, sock)
+		_p(img, 6 + b, 18 - lift_b, 3, 2, boot)
+		_p(img, 7 + a, 15, 2, 3 - lift_a, sock)
+		_p(img, 7 + a, 18 - lift_a, 3, 2, boot)
+	else:
+		_p(img, 5, 15, 2, 3 - lift_a, sock)
+		_p(img, 5, 18 - lift_a, 3, 2, boot)
+		_p(img, 9, 15, 2, 3 - lift_b, sock)
+		_p(img, 8, 18 - lift_b, 3, 2, boot)
+	# torso
+	_p(img, 5, 9, 6, 5, k1)
+	_p(img, 5, 14, 6, 1, k2)
+	_p(img, 5, 11, 6, 1, k2)
+	# arms
+	var glove := Color("#f4f4f4") if role == Player.Role.KEEPER else skin
+	var arm_y := 8 if pose == "cheer" else 10
+	if pose == "cheer":
+		_p(img, 3, 6, 2, 4, k1)
+		_p(img, 11, 6, 2, 4, k1)
+		_p(img, 3, 5, 2, 2, glove)
+		_p(img, 11, 5, 2, 2, glove)
+	elif f == "side":
+		_p(img, 7, arm_y, 2, 3, k2)
+		_p(img, 7, arm_y + 3, 2, 1, glove)
+	else:
+		_p(img, 4, arm_y, 1, 3, k1)
+		_p(img, 11, arm_y, 1, 3, k1)
+		var gs := 2 if role == Player.Role.KEEPER else 1
+		_p(img, 4 - (gs - 1), arm_y + 3, gs, gs, glove)
+		_p(img, 11, arm_y + 3, gs, gs, glove)
+	# captain's star
+	if role == Player.Role.CAPTAIN and f != "side":
+		var gold := Color("#ffe14d")
+		_p(img, 7, 9, 2, 1, gold)
+		_p(img, 6, 10, 4, 1, gold)
+		_p(img, 7, 11, 2, 1, gold)
+	elif role == Player.Role.CAPTAIN:
+		_p(img, 6, 9, 1, 3, Color("#ffe14d"))
+
+
+static func _outline(src: Image) -> Image:
+	var out := src.duplicate() as Image
+	var w := src.get_width()
+	var h := src.get_height()
+	for y in h:
+		for x in w:
+			if src.get_pixel(x, y).a > 0.0:
+				continue
+			var hit := false
+			if x > 0 and src.get_pixel(x - 1, y).a > 0.0: hit = true
+			elif x < w - 1 and src.get_pixel(x + 1, y).a > 0.0: hit = true
+			elif y > 0 and src.get_pixel(x, y - 1).a > 0.0: hit = true
+			elif y < h - 1 and src.get_pixel(x, y + 1).a > 0.0: hit = true
+			if hit:
+				out.set_pixel(x, y, OUTLINE)
+	return out
+
+
+## facing: "front", "back", "right", "left".
+## pose: idle, run0-3, kick, slide, down, cheer.
+static func player(species: String, kit: Array, kit_key: String, role: int, facing: String, pose: String) -> ImageTexture:
+	var key := "%s|%s|%d|%s|%s" % [species, kit_key, role, facing, pose]
+	if _cache.has(key):
+		return _cache[key]
+	var img := Image.create_empty(SPR, SPR, false, Image.FORMAT_RGBA8)
+	var f := "side" if facing == "right" or facing == "left" else facing
+	var base_pose := pose
+	if pose == "slide":
+		f = "side"
+		base_pose = "kick"
+	elif pose == "down":
+		f = "side"
+		base_pose = "idle"
+	_body(img, species, kit, role, f, base_pose)
+	_head(img, species, f)
+	if pose == "slide" or pose == "down":
+		img.rotate_90(COUNTERCLOCKWISE if pose == "slide" else CLOCKWISE)
+		var shifted := Image.create_empty(SPR, SPR, false, Image.FORMAT_RGBA8)
+		shifted.blit_rect(img, Rect2i(0, 0, SPR, SPR - 7), Vector2i(0, 7))
+		img = shifted
+	img = _outline(img)
+	if facing == "left":
+		img.flip_x()
+	var tex := ImageTexture.create_from_image(img)
+	_cache[key] = tex
+	return tex
+
+
+# ---------------------------------------------------------------- small sprites
+
+static func _from_rows(key: String, rows: Array, pal: Dictionary, outline := true) -> ImageTexture:
+	if _cache.has(key):
+		return _cache[key]
+	var h := rows.size() + 2
+	var w: int = (rows[0] as String).length() + 2
+	var img := Image.create_empty(w, h, false, Image.FORMAT_RGBA8)
+	for y in rows.size():
+		var row: String = rows[y]
+		for x in row.length():
+			if pal.has(row[x]):
+				img.set_pixel(x + 1, y + 1, pal[row[x]])
+	if outline:
+		img = _outline(img)
+	var tex := ImageTexture.create_from_image(img)
+	_cache[key] = tex
+	return tex
+
+
+static func ball(frame: int) -> ImageTexture:
+	var w := Color("#f7f7f2")
+	var s := Color("#c9c9d6")
+	var k := Color("#2a2233")
+	var pal := {"w": w, "s": s, "k": k}
+	if frame % 2 == 0:
+		return _from_rows("ball0", [".wwww.", "wwkkww", "wwkkws", "kwwwwk", "swwkws", ".ssss."], pal)
+	return _from_rows("ball1", [".wwww.", "kwwwwk", "wwwkks", "wkwkks", "skwwws", ".ssss."], pal)
+
+
+static func shadow(wide := 12) -> ImageTexture:
+	var key := "shadow%d" % wide
+	if _cache.has(key):
+		return _cache[key]
+	var h := maxi(3, wide / 3)
+	var img := Image.create_empty(wide, h, false, Image.FORMAT_RGBA8)
+	var c := Color(0.05, 0.05, 0.1, 0.45)
+	for y in h:
+		for x in wide:
+			var dx := (x + 0.5 - wide / 2.0) / (wide / 2.0)
+			var dy := (y + 0.5 - h / 2.0) / (h / 2.0)
+			if dx * dx + dy * dy <= 1.0:
+				img.set_pixel(x, y, c)
+	var tex := ImageTexture.create_from_image(img)
+	_cache[key] = tex
+	return tex
+
+
+static func crate() -> ImageTexture:
+	return _from_rows("crate", [
+		"wwwwwwwwww",
+		"wyyyyyyyyw",
+		"wyyddddyyw",
+		"wyydyyddyw",
+		"wyyyyyddyw",
+		"wyyyyddyyw",
+		"wyyyddyyyw",
+		"wyyyyyyyyw",
+		"wyyyddyyyw",
+		"wwwwwwwwww",
+	], {"w": Color("#fff4c2"), "y": Color("#f2a93b"), "d": Color("#fff4c2")})
+
+
+static func item_icon(kind: int) -> ImageTexture:
+	match kind:
+		Data.Item.BOMB:
+			return _from_rows("i_bomb", [
+				"....fo..",
+				"...kf...",
+				"..kkkk..",
+				".kkkkkk.",
+				".kwkkkk.",
+				".kkkkkk.",
+				".kkkkkk.",
+				"..kkkk..",
+			], {"k": Color("#3a3550"), "w": Color("#9a95b8"), "f": Color("#c9c9d6"), "o": Color("#ff8a2a")})
+		Data.Item.SNOW:
+			return _from_rows("i_snow", [
+				"..wwww..",
+				".wwwwww.",
+				"wwwwwwbw",
+				"wwwwwwww",
+				"wbwwwwww",
+				"wwwwbwwb",
+				".wbbbbb.",
+				"..bbbb..",
+			], {"w": Color("#ecfbff"), "b": Color("#9fdcf5")})
+		Data.Item.SODA:
+			return _from_rows("i_soda", [
+				"..ssss..",
+				"..rrrr..",
+				".rrrrrr.",
+				".rwwwrr.",
+				".rrwwrr.",
+				".rrwwwr.",
+				".rrrrrr.",
+				"..ssss..",
+			], {"s": Color("#c9c9d6"), "r": Color("#e8413c"), "w": Color("#fff4c2")})
+		Data.Item.SPRING:
+			return _from_rows("i_spring", [
+				".gggggg.",
+				"..s..s..",
+				"...ss...",
+				"..s..s..",
+				"...ss...",
+				"..s..s..",
+				".gggggg.",
+				".dddddd.",
+			], {"g": Color("#ffd23f"), "s": Color("#c9c9d6"), "d": Color("#b98a14")})
+	return crate()
+
+
+static func spring_pad(sprung: bool) -> ImageTexture:
+	if sprung:
+		return _from_rows("spring_up", [
+			".gggggggg.",
+			"...s..s...",
+			"....ss....",
+			"...s..s...",
+			"....ss....",
+			"...s..s...",
+			".dddddddd.",
+		], {"g": Color("#ffd23f"), "s": Color("#c9c9d6"), "d": Color("#7a5a14")})
+	return _from_rows("spring_dn", [
+		".gggggggg.",
+		"gggggggggg",
+		"....ss....",
+		"dddddddddd",
+	], {"g": Color("#ffd23f"), "s": Color("#c9c9d6"), "d": Color("#7a5a14")})
+
+
+static func bumper(radius: int, col: Color) -> ImageTexture:
+	var key := "bump%d%s" % [radius, col.to_html()]
+	if _cache.has(key):
+		return _cache[key]
+	var size := radius * 2
+	var img := Image.create_empty(size, size, false, Image.FORMAT_RGBA8)
+	var dark := col.darkened(0.45)
+	var light := col.lightened(0.45)
+	for y in size:
+		for x in size:
+			var d := Vector2(x + 0.5 - radius, y + 0.5 - radius).length() / radius
+			if d > 1.0:
+				continue
+			var c := col
+			if d > 0.82:
+				c = dark
+			elif d < 0.3:
+				c = light
+			elif d < 0.45:
+				c = dark
+			img.set_pixel(x, y, c)
+	var tex := ImageTexture.create_from_image(img)
+	_cache[key] = tex
+	return tex
+
+
+static func net() -> ImageTexture:
+	if _cache.has("net"):
+		return _cache["net"]
+	var w := int(Data.NET)
+	var h := int(Data.MOUTH * 2.0)
+	var img := Image.create_empty(w, h, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.03, 0.03, 0.07, 0.8))
+	var line := Color(0.92, 0.92, 0.98, 0.65)
+	for y in h:
+		for x in w:
+			if (x + y) % 6 == 0 or (x - y + 600) % 6 == 0:
+				img.set_pixel(x, y, line)
+	var tex := ImageTexture.create_from_image(img)
+	_cache["net"] = tex
+	return tex
+
+
+# ---------------------------------------------------------------- arena
+
+static func pitch(idx: int) -> ImageTexture:
+	var key := "pitch%d" % idx
+	if _cache.has(key):
+		return _cache[key]
+	var a: Dictionary = Data.ARENAS[idx]
+	var mx := Data.MX
+	var top := Data.TOP
+	var W := int(Data.W)
+	var H := int(Data.H)
+	var iw := W + mx * 2
+	var ih := H + top + Data.BOT
+	var img := Image.create_empty(iw, ih, false, Image.FORMAT_RGBA8)
+	var wall: Color = a["wall"]
+	var wall2: Color = a["wall2"]
+	img.fill(wall2)
+	# mown stripes
+	var grass: Array = a["grass"]
+	var i := 0
+	var x := 0
+	while x < W:
+		img.fill_rect(Rect2i(mx + x, top, 76, H), grass[i % 2])
+		x += 76
+		i += 1
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 77 + idx
+	var speck: Color = a["speck"]
+	for n in 5200:
+		img.set_pixel(mx + rng.randi_range(0, W - 1), top + rng.randi_range(0, H - 1), speck)
+	# markings
+	var ln: Color = a["line"]
+	var ox := mx
+	var oy := top
+	var mid := H / 2
+	img.fill_rect(Rect2i(ox + W / 2 - 1, oy, 2, H), ln)
+	for d in 720:
+		var ang := d / 720.0 * TAU
+		img.fill_rect(Rect2i(ox + W / 2 + int(cos(ang) * 56.0) - 1, oy + mid + int(sin(ang) * 56.0) - 1, 2, 2), ln)
+	img.fill_rect(Rect2i(ox + W / 2 - 3, oy + mid - 3, 6, 6), ln)
+	for side in 2:
+		var bx := ox if side == 0 else ox + W - 104
+		var cx := ox + 104 if side == 0 else ox + W - 106
+		img.fill_rect(Rect2i(bx, oy + mid - 104, 104, 2), ln)
+		img.fill_rect(Rect2i(bx, oy + mid + 102, 104, 2), ln)
+		img.fill_rect(Rect2i(cx, oy + mid - 104, 2, 208), ln)
+		var sx := ox if side == 0 else ox + W - 40
+		var scx := ox + 40 if side == 0 else ox + W - 42
+		img.fill_rect(Rect2i(sx, oy + mid - 68, 40, 2), ln)
+		img.fill_rect(Rect2i(sx, oy + mid + 66, 40, 2), ln)
+		img.fill_rect(Rect2i(scx, oy + mid - 68, 2, 136), ln)
+	# boundary paint
+	img.fill_rect(Rect2i(ox, oy, W, 2), ln)
+	img.fill_rect(Rect2i(ox, oy + H - 2, W, 2), ln)
+	img.fill_rect(Rect2i(ox, oy, 2, H), ln)
+	img.fill_rect(Rect2i(ox + W - 2, oy, 2, H), ln)
+	# back wall with sign panels
+	var stand_h := 46
+	img.fill_rect(Rect2i(0, 0, iw, stand_h), a["stand"])
+	img.fill_rect(Rect2i(0, stand_h, iw, top - stand_h), wall)
+	img.fill_rect(Rect2i(0, top - 3, iw, 3), wall2)
+	var sign: Color = a["sign"]
+	var names := ["CLOBBERBALL", "NO WHISTLES", "BONK!", "PLAY DIRTY", "HIT THE WALL", "SPARK UP"]
+	var sx2 := 8
+	var n2 := 0
+	while sx2 < iw - 90:
+		var label: String = names[n2 % names.size()]
+		var pw := label.length() * 6 + 8
+		img.fill_rect(Rect2i(sx2, stand_h + 3, pw, 14), wall2)
+		_img_text(img, sx2 + 4, stand_h + 6, label, sign)
+		sx2 += pw + 22
+		n2 += 1
+	# side walls, with a gap for the goal mouths
+	img.fill_rect(Rect2i(mx - 8, top, 8, H), wall)
+	img.fill_rect(Rect2i(mx + W, top, 8, H), wall)
+	img.fill_rect(Rect2i(mx - int(Data.NET) - 2, top + mid - int(Data.MOUTH), int(Data.NET) + 2, int(Data.MOUTH) * 2), wall2)
+	img.fill_rect(Rect2i(mx + W, top + mid - int(Data.MOUTH), int(Data.NET) + 2, int(Data.MOUTH) * 2), wall2)
+	# front wall
+	img.fill_rect(Rect2i(0, top + H, iw, Data.BOT), wall2)
+	img.fill_rect(Rect2i(0, top + H, iw, 6), wall)
+	var tex := ImageTexture.create_from_image(img)
+	_cache[key] = tex
+	return tex
+
+
+## Two alternating frames of a pixel crowd.
+static func crowd(idx: int, frame: int) -> ImageTexture:
+	var key := "crowd%d_%d" % [idx, frame % 2]
+	if _cache.has(key):
+		return _cache[key]
+	var iw := int(Data.W) + Data.MX * 2
+	var img := Image.create_empty(iw, 46, false, Image.FORMAT_RGBA8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 900 + idx
+	var shirts := [Color("#e8413c"), Color("#ffd23f"), Color("#4fb3e8"), Color("#7ccf5a"),
+		Color("#d9378f"), Color("#f7f4ea"), Color("#ff8a2a"), Color("#8a6be0")]
+	var heads := [Color("#ffd6a8"), Color("#c98d5c"), Color("#7a5236"), Color("#5ec25a"), Color("#b7bfcc")]
+	var row := 0
+	var y := 6
+	while y < 44:
+		var x := (row % 2) * 3
+		while x < iw - 5:
+			var bounce := rng.randi_range(0, 1)
+			var seat_gap := rng.randf() < 0.1
+			if not seat_gap:
+				var yy := y - (bounce if frame % 2 == 0 else 1 - bounce)
+				var shirt: Color = shirts[rng.randi() % shirts.size()]
+				var head: Color = heads[rng.randi() % heads.size()]
+				img.fill_rect(Rect2i(x, yy + 3, 4, 3), shirt.darkened(0.15 * (3 - row) * 0.5))
+				img.fill_rect(Rect2i(x + 1, yy, 2, 3), head)
+			x += 6
+		y += 8
+		row += 1
+	var tex := ImageTexture.create_from_image(img)
+	_cache[key] = tex
+	return tex
