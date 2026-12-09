@@ -10,6 +10,10 @@ Touch controls: drag anywhere on the left side to move; the right-side buttons a
 SHOOT (hold, let go in the blue), PASS, LOB, DASH and ITEM. Without the ball they become
 SLIDE, SWAP and CHECK. The pause button is top right. Keyboard and gamepad still work.
 
+**Clobber Cup:** pick a team from the title screen's CLOBBER CUP option and play a
+four-team knockout: win your semi-final, then beat the winner of the other semi in the
+final to lift the trophy.
+
 Every push to `main` runs `.github/workflows/pages.yml`, which installs Godot on GitHub's
 servers, runs the headless tests, exports the web build and publishes it to GitHub Pages.
 

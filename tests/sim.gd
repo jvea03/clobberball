@@ -11,6 +11,7 @@ func _init() -> void:
 	_sim_matches()
 	_test_controls()
 	_test_comet_styles()
+	_test_cup()
 	print("RESULT: %s (%d failures)" % ["PASS" if failures == 0 else "FAIL", failures])
 	quit(1 if failures > 0 else 0)
 
@@ -219,3 +220,59 @@ func _test_comet_styles() -> void:
 		print("  %s: fired %d/12, scored %d/12" % [Data.TEAMS[team]["comet_name"], fired, scored])
 		_check(fired == 12, "%s fires with a full meter" % Data.TEAMS[team]["comet_name"])
 		_check(scored >= 8, "%s usually scores" % Data.TEAMS[team]["comet_name"])
+
+
+func _test_cup() -> void:
+	print("--- clobber cup ---")
+	for team in Data.TEAMS.size():
+		seed(70 + team)
+		var c := Cup.new()
+		c.start(team)
+		var rivals := c.seeds.slice(1)
+		rivals.sort()
+		var expect: Array[int] = []
+		for i in Data.TEAMS.size():
+			if i != team:
+				expect.append(i)
+		_check(c.seeds[0] == team and rivals == expect, "%s cup draws the other three teams" % Data.TEAMS[team]["short"])
+		_check(c.arenas[0] != c.arenas[1], "semi and final use different arenas")
+
+		# Win the semi, then the final.
+		var semi_opp := c.next_opponent()
+		c.record(3, 1)
+		_check(c.stage == Cup.Round.FINAL and c.results.size() == 2, "semi win reaches the final")
+		var fin := c.next_opponent()
+		_check(fin == Cup.winner(c.results[1]) and fin != semi_opp and fin != team, "final is against the other semi's winner")
+		c.record(2, 1, true)
+		_check(c.won() and c.champion() == team and c.results[2]["ot"], "winning the final wins the cup")
+
+		# Lose the semi: the cup still finishes with a champion.
+		var c2 := Cup.new()
+		c2.start(team)
+		c2.record(0, 2)
+		_check(c2.stage == Cup.Round.DONE and not c2.won(), "semi loss knocks you out")
+		_check(c2.results.size() == 3 and c2.champion() != team and c2.champion() >= 0, "the cup still crowns a champion")
+
+	seed(99)
+	var draws := 0
+	for i in 500:
+		var r := Cup.simulate(i % 4, (i + 1) % 4)
+		if r["sa"] == r["sb"]:
+			draws += 1
+	_check(draws == 0, "off-screen matches never end level")
+
+	# A real cup match runs through Game with the cup's opponent and arena.
+	seed(123)
+	var c3 := Cup.new()
+	c3.start(0)
+	var g := _new_game({"team0": 0, "team1": c3.next_opponent(), "difficulty": 1, "arena": c3.next_arena(), "minutes": 1})
+	var ticks := 0
+	var got: Dictionary = {}
+	g.finished.connect(func(res: Dictionary) -> void: got.merge(res))
+	while not g.over and ticks < 60 * 60 * 6:
+		g.step(1.0 / 60.0)
+		ticks += 1
+	_check(not got.is_empty() and got.has("overtime"), "match result reports overtime")
+	c3.record(got["score"][0], got["score"][1], got["overtime"])
+	_check(c3.results[0]["b"] == c3.seeds[1], "cup records the match it played")
+	g.free()

@@ -1,19 +1,20 @@
 extends Node2D
 ## Title, how-to-play, match setup and results screens.
 
-enum Screen { TITLE, HELP, SETUP, MATCH, RESULT }
+enum Screen { TITLE, HELP, SETUP, MATCH, RESULT, BRACKET }
 
 var screen := Screen.TITLE
 var game: Game = null
 var row := 0
 var t := 0.0
-var mode := 0   # 0 vs CPU, 1 two player, 2 watch
+var mode := 0   # 0 vs CPU, 1 two player, 2 watch, 3 Clobber Cup
 var team_a := 0
 var team_b := 2
 var arena := 0
 var minutes := 3
 var difficulty := 1
 var result: Dictionary = {}
+var cup: Cup = null
 var _shot_dir := ""
 var _shot_n := 0
 var _shot_t := 0.0
@@ -22,10 +23,14 @@ var _shot_gap := 2.0
 var touch_mode := false
 var touch: TouchPad = null
 
-const TITLE_OPTS := ["1P VS CPU", "2P VERSUS", "WATCH CPU", "HOW TO PLAY", "QUIT"]
+const TITLE_OPTS := ["1P VS CPU", "2P VERSUS", "WATCH CPU", "CLOBBER CUP", "HOW TO PLAY", "QUIT"]
+const HELP_ROW := 4
 ## Menus are laid out on a 480x270 card centred in whatever screen we get.
 const CARD := Vector2(480, 270)
 const SETUP_ROWS := ["TEAM A", "TEAM B", "ARENA", "LENGTH", "CPU LEVEL", "KICK OFF!"]
+## The cup picks your opponents and arenas itself, so its setup skips those rows.
+const CUP_ROWS := [0, 3, 4, 5]
+const CUP_LABELS := ["YOUR TEAM", "", "", "LENGTH", "CPU LEVEL", "START CUP!"]
 
 
 func _ready() -> void:
@@ -48,6 +53,21 @@ func _ready() -> void:
 			screen = Screen.HELP
 		elif a == "--screen=setup":
 			screen = Screen.SETUP
+		elif a == "--screen=cup":
+			mode = 3
+			screen = Screen.SETUP
+		elif a.begins_with("--screen=bracket"):
+			# Screenshot aid: a cup after a semi-final win (or loss with "-lost").
+			mode = 3
+			cup = Cup.new()
+			cup.start(team_a)
+			if a.ends_with("-lost"):
+				cup.record(1, 2)
+			else:
+				cup.record(3, 1, true)
+				if a.ends_with("-won"):
+					cup.record(4, 2)
+			screen = Screen.BRACKET
 	if "--demo" in args or "--demo1p" in args:
 		mode = 0 if "--demo1p" in args else 2
 		arena = 1 if "--arena1" in args else (2 if "--arena2" in args else 0)
@@ -60,7 +80,12 @@ func _start_match() -> void:
 	screen = Screen.MATCH
 	Sfx.music(true)
 	var hum: Array = [[], []]
-	if mode == 0:
+	var opp := team_b
+	var where := arena
+	if mode == 3:
+		opp = cup.next_opponent()
+		where = cup.next_arena()
+	if mode == 0 or mode == 3:
 		hum = [["p1_", "p2_"], []]
 	elif mode == 1:
 		hum = [["p1_"], ["p2_"]]
@@ -69,13 +94,17 @@ func _start_match() -> void:
 	game.quit_requested.connect(_on_quit)
 	add_child(game)
 	game.touch_hints = touch_mode
-	game.setup({"team0": team_a, "team1": team_b, "humans": hum, "difficulty": difficulty,
-		"arena": arena, "minutes": minutes})
+	game.setup({"team0": team_a, "team1": opp, "humans": hum, "difficulty": difficulty,
+		"arena": where, "minutes": minutes})
 	queue_redraw()
 
 
 func _on_finished(res: Dictionary) -> void:
 	result = res
+	if mode == 3 and cup != null:
+		var sc: Array = res["score"]
+		result["cup_round"] = cup.round_name()
+		cup.record(sc[0], sc[1], res.get("overtime", false))
 	_close_game()
 	screen = Screen.RESULT
 	row = 0
@@ -83,6 +112,7 @@ func _on_finished(res: Dictionary) -> void:
 
 func _on_quit() -> void:
 	_close_game()
+	cup = null
 	screen = Screen.TITLE
 	row = 0
 
@@ -106,6 +136,7 @@ func _process(dt: float) -> void:
 		Screen.HELP: _help_input()
 		Screen.SETUP: _setup_input()
 		Screen.RESULT: _result_input()
+		Screen.BRACKET: _bracket_input()
 	if screen != Screen.MATCH:
 		queue_redraw()
 
@@ -120,7 +151,7 @@ func _take_shot() -> void:
 
 func _title_opts() -> Array:
 	if OS.has_feature("web") or OS.has_feature("mobile"):
-		return TITLE_OPTS.slice(0, 4)
+		return TITLE_OPTS.slice(0, HELP_ROW + 1)
 	return TITLE_OPTS
 
 
@@ -140,13 +171,13 @@ func _title_pick(i: int) -> void:
 	row = i
 	Sfx.play("ok")
 	match row:
-		0, 1, 2:
+		0, 1, 2, 3:
 			mode = row
 			screen = Screen.SETUP
 			row = 0
-		3:
+		HELP_ROW:
 			screen = Screen.HELP
-		4:
+		5:
 			get_tree().quit()
 
 
@@ -154,7 +185,7 @@ func _help_input() -> void:
 	if Input.is_action_just_pressed("m_ok") or Input.is_action_just_pressed("m_back"):
 		Sfx.play("ok")
 		screen = Screen.TITLE
-		row = 3
+		row = HELP_ROW
 
 
 func _setup_input() -> void:
@@ -163,11 +194,12 @@ func _setup_input() -> void:
 		screen = Screen.TITLE
 		row = 0
 		return
+	var n := _setup_rows().size()
 	if Input.is_action_just_pressed("m_up"):
-		row = wrapi(row - 1, 0, SETUP_ROWS.size())
+		row = wrapi(row - 1, 0, n)
 		Sfx.play("blip")
 	if Input.is_action_just_pressed("m_down"):
-		row = wrapi(row + 1, 0, SETUP_ROWS.size())
+		row = wrapi(row + 1, 0, n)
 		Sfx.play("blip")
 	var d := 0
 	if Input.is_action_just_pressed("m_left"): d = -1
@@ -178,9 +210,14 @@ func _setup_input() -> void:
 		_setup_ok()
 
 
+## The setup rows shown for the current mode, as indexes into SETUP_ROWS.
+func _setup_rows() -> Array:
+	return CUP_ROWS if mode == 3 else range(SETUP_ROWS.size())
+
+
 func _setup_change(d: int) -> void:
 	Sfx.play("blip")
-	match row:
+	match _setup_rows()[row]:
 		0: team_a = wrapi(team_a + d, 0, Data.TEAMS.size())
 		1: team_b = wrapi(team_b + d, 0, Data.TEAMS.size())
 		2: arena = wrapi(arena + d, 0, Data.ARENAS.size())
@@ -189,12 +226,19 @@ func _setup_change(d: int) -> void:
 
 
 func _setup_ok() -> void:
-	if row == SETUP_ROWS.size() - 1:
-		Sfx.play("ok")
-		_start_match()
-	else:
-		row = SETUP_ROWS.size() - 1
+	var last := _setup_rows().size() - 1
+	if row != last:
+		row = last
 		Sfx.play("blip")
+		return
+	Sfx.play("ok")
+	if mode == 3:
+		cup = Cup.new()
+		cup.start(team_a)
+		screen = Screen.BRACKET
+		row = 0
+	else:
+		_start_match()
 
 
 func _card_offset() -> Vector2:
@@ -222,20 +266,21 @@ func _input(event: InputEvent) -> void:
 		Screen.HELP:
 			Sfx.play("ok")
 			screen = Screen.TITLE
-			row = 3
+			row = HELP_ROW
 		Screen.SETUP:
 			if at.y >= 236.0:
 				Sfx.play("blip")
 				screen = Screen.TITLE
 				row = 0
 				return
-			for i in SETUP_ROWS.size():
+			var n := _setup_rows().size()
+			for i in n:
 				var y := 130 + i * 18
-				var h := 12.0 if i == SETUP_ROWS.size() - 1 else 8.0
+				var h := 12.0 if i == n - 1 else 8.0
 				if at.y < y - 5.0 or at.y > y + h + 5.0:
 					continue
 				row = i
-				if i == SETUP_ROWS.size() - 1:
+				if i == n - 1:
 					_setup_ok()
 				elif at.x >= 200.0:
 					_setup_change(-1 if at.x < 300.0 else 1)
@@ -244,15 +289,56 @@ func _input(event: InputEvent) -> void:
 		Screen.RESULT:
 			if at.y >= 226.0:
 				Sfx.play("ok")
-				screen = Screen.SETUP if at.x < 240.0 else Screen.TITLE
+				if mode == 3 and cup != null:
+					screen = Screen.BRACKET
+				else:
+					screen = Screen.SETUP if at.x < 240.0 else Screen.TITLE
 				row = 0
+		Screen.BRACKET:
+			if at.y >= 226.0:
+				if at.x < 240.0 and not _cup_over():
+					_cup_play()
+				else:
+					_cup_leave()
 
 
 func _result_input() -> void:
+	if mode == 3 and cup != null:
+		if Input.is_action_just_pressed("m_ok") or Input.is_action_just_pressed("m_back"):
+			Sfx.play("ok")
+			screen = Screen.BRACKET
+			row = 0
+		return
 	if Input.is_action_just_pressed("m_ok") or Input.is_action_just_pressed("m_back"):
 		Sfx.play("ok")
 		screen = Screen.SETUP if not Input.is_action_just_pressed("m_back") else Screen.TITLE
 		row = 0
+
+
+func _cup_over() -> bool:
+	return cup == null or cup.stage == Cup.Round.DONE
+
+
+func _bracket_input() -> void:
+	if Input.is_action_just_pressed("m_back"):
+		_cup_leave()
+	elif Input.is_action_just_pressed("m_ok"):
+		if _cup_over():
+			_cup_leave()
+		else:
+			_cup_play()
+
+
+func _cup_play() -> void:
+	Sfx.play("ok")
+	_start_match()
+
+
+func _cup_leave() -> void:
+	Sfx.play("ok")
+	cup = null
+	screen = Screen.TITLE
+	row = 3
 
 
 # ---------------------------------------------------------------- drawing
@@ -267,6 +353,7 @@ func _draw() -> void:
 		Screen.HELP: _draw_help()
 		Screen.SETUP: _draw_setup()
 		Screen.RESULT: _draw_result()
+		Screen.BRACKET: _draw_bracket()
 
 
 func _draw_backdrop() -> void:
@@ -306,7 +393,7 @@ func _draw_title() -> void:
 		var label: String = opts[i]
 		Art.text_c(self, 240, 96 + i * 16, ("> " + label + " <") if sel else label,
 			Color("#ffe14d") if sel else Color("#d8d4e8"), 1)
-	Art.text_c(self, 240, 190, "TAP TO CHOOSE" if touch_mode else "W/S OR ARROWS, THEN ENTER", Color("#a8a4b8"))
+	Art.text_c(self, 240, 194, "TAP TO CHOOSE" if touch_mode else "W/S OR ARROWS, THEN ENTER", Color("#a8a4b8"))
 
 
 func _draw_help() -> void:
@@ -346,8 +433,11 @@ func _draw_help() -> void:
 
 func _draw_setup() -> void:
 	draw_rect(Rect2(14, 10, 452, 250), Color(0.05, 0.04, 0.09, 0.85))
-	var modes := ["1P VS CPU", "2P VERSUS", "WATCH CPU"]
+	var modes := ["1P VS CPU", "2P VERSUS", "WATCH CPU", "CLOBBER CUP"]
 	Art.text_c(self, 240, 16, modes[mode], Color("#ffd23f"), 2)
+	if mode == 3:
+		_draw_cup_setup()
+		return
 
 	var ta: Dictionary = Data.TEAMS[team_a]
 	var tb: Dictionary = Data.TEAMS[team_b]
@@ -406,8 +496,136 @@ func _draw_result() -> void:
 	Art.text_c(self, 150, y, "%d%%" % int(pos[0] / total * 100.0), Color.WHITE)
 	Art.text_c(self, 240, y, "POSSESSION", Color("#a8a4b8"))
 	Art.text_c(self, 330, y, "%d%%" % int(pos[1] / total * 100.0), Color.WHITE)
-	if touch_mode:
+	if mode == 3 and cup != null:
+		var stage: String = result.get("cup_round", "")
+		var msg := "%s WON!" % stage if winner == 0 else "KNOCKED OUT IN THE %s" % stage
+		Art.text_c(self, 240, 226, msg, Color("#7df0ff") if winner == 0 else Color("#ff8a8a"))
+		Art.text_c(self, 240, 240, "TAP TO CONTINUE" if touch_mode else "ENTER: CONTINUE", Color("#ffe14d"))
+	elif touch_mode:
 		Art.text_c(self, 130, 240, "REMATCH", Color("#ffe14d"), 1)
 		Art.text_c(self, 350, 240, "TITLE", Color("#ffe14d"), 1)
 	else:
 		Art.text_c(self, 240, 240, "ENTER: REMATCH SETUP    ESC: TITLE", Color("#ffe14d"))
+
+
+func _draw_cup_setup() -> void:
+	var ta: Dictionary = Data.TEAMS[team_a]
+	var f := "run%d" % (int(t * 8.0) % 4)
+	_team_sprite(team_a, 216, 34, "front", f)
+	Art.text_c(self, 240, 84, ta["name"], Color.WHITE)
+	Art.text_c(self, 240, 96, ta["blurb"], Color("#7df0ff"))
+	Art.text_c(self, 240, 110, "WIN THE SEMI AND THE FINAL TO LIFT THE CUP", Color("#a8a4b8"))
+	var values := {0: ta["name"], 3: "%d MIN" % minutes, 4: Data.DIFFICULTY[difficulty]["name"], 5: ""}
+	var rows := _setup_rows()
+	for i in rows.size():
+		var key: int = rows[i]
+		var sel := row == i
+		var col := Color("#ffe14d") if sel else Color("#d8d4e8")
+		var y := 130 + i * 18
+		if i == rows.size() - 1:
+			if sel and int(t * 5.0) % 2 == 0:
+				col = Color.WHITE
+			Art.text_c(self, 240, y, CUP_LABELS[key], col, 2)
+		else:
+			Art.text(self, Vector2(112, y), CUP_LABELS[key], col)
+			var v: String = values[key]
+			Art.text_c(self, 300, y, ("< " + v + " >") if sel or touch_mode else v, col)
+	Art.text_c(self, 240, 248, "< BACK" if touch_mode else "ESC TO GO BACK", Color("#a8a4b8"))
+
+
+func _draw_bracket() -> void:
+	draw_rect(Rect2(14, 10, 452, 250), Color(0.05, 0.04, 0.09, 0.88))
+	if cup.won():
+		var cols := [Color("#ffd23f"), Color("#ff5fd2"), Color("#5ff5ff"), Color("#7ccf5a")]
+		for i in 40:
+			var cx := fposmod(i * 53.0 + sin(t + i) * 8.0, 452.0) + 14.0
+			var cy := fposmod(t * (30.0 + i % 7 * 6.0) + i * 37.0, 240.0) + 10.0
+			draw_rect(Rect2(cx, cy, 2, 3), cols[i % 4])
+	Art.text_c(self, 240, 16, "CLOBBER CUP", Color("#ffd23f"), 2)
+	var res := cup.results
+	var line := Color("#a8a4b8")
+
+	Art.text(self, Vector2(30, 42), "SEMI 1  " + Data.ARENAS[cup.arenas[0]]["name"], line)
+	_cup_box(30, 52, cup.seeds[0], cup.seeds[1], res[0] if res.size() > 0 else {})
+	Art.text(self, Vector2(30, 122), "SEMI 2", line)
+	_cup_box(30, 132, cup.seeds[2], cup.seeds[3], res[1] if res.size() > 1 else {})
+	Art.text(self, Vector2(186, 82), "FINAL  " + Data.ARENAS[cup.arenas[1]]["name"], line)
+	var fa := Cup.winner(res[0]) if res.size() > 0 else -1
+	var fb := Cup.winner(res[1]) if res.size() > 1 else -1
+	_cup_box(186, 92, fa, fb, res[2] if res.size() > 2 else {})
+
+	# Bracket lines
+	draw_rect(Rect2(166, 67, 10, 1), line)
+	draw_rect(Rect2(166, 147, 10, 1), line)
+	draw_rect(Rect2(176, 67, 1, 81), line)
+	draw_rect(Rect2(176, 107, 10, 1), line)
+	draw_rect(Rect2(322, 107, 14, 1), line)
+
+	var champ := cup.champion()
+	Art.text_c(self, 395, 42, "CHAMPION", line)
+	if champ >= 0:
+		_draw_trophy(395, 56)
+		var pose := "cheer" if int(t * 4.0) % 2 == 0 else "idle"
+		_team_sprite(champ, 371, 88, "front", pose)
+		Art.text_c(self, 395, 140, Data.TEAMS[champ]["name"], Color("#ffd23f"))
+	else:
+		Art.text_c(self, 395, 92, "?", Color("#d8d4e8"), 4)
+
+	if cup.won():
+		var blink := Color("#ffd23f") if int(t * 4.0) % 2 == 0 else Color.WHITE
+		Art.text_c(self, 240, 176, "YOU WON THE CLOBBER CUP!", blink, 2)
+	elif _cup_over():
+		var who: String = Data.TEAMS[champ]["name"] if champ >= 0 else "SOMEONE ELSE"
+		Art.text_c(self, 240, 178, "KNOCKED OUT!", Color("#ff8a8a"), 2)
+		Art.text_c(self, 240, 198, "%s TAKE THE CUP." % who, Color("#d8d4e8"))
+	else:
+		var opp: Dictionary = Data.TEAMS[cup.next_opponent()]
+		Art.text_c(self, 240, 176, "NEXT: %s" % cup.round_name(), Color("#7df0ff"), 2)
+		Art.text_c(self, 240, 198, "VS %s AT %s" % [opp["name"], Data.ARENAS[cup.next_arena()]["name"]], Color.WHITE)
+
+	if _cup_over():
+		Art.text_c(self, 240, 240, "TAP TO FINISH" if touch_mode else "ENTER: BACK TO TITLE", Color("#ffe14d"))
+	elif touch_mode:
+		Art.text_c(self, 130, 240, "PLAY", Color("#ffe14d"), 1)
+		Art.text_c(self, 350, 240, "QUIT CUP", Color("#ffe14d"), 1)
+	else:
+		Art.text_c(self, 240, 240, "ENTER: PLAY    ESC: QUIT CUP", Color("#ffe14d"))
+
+
+## One bracket slot. Team -1 means not decided yet; r is the match result, if played.
+func _cup_box(x: float, y: float, a: int, b: int, r: Dictionary) -> void:
+	draw_rect(Rect2(x, y, 136, 30), Color(0.12, 0.1, 0.2, 0.95))
+	draw_rect(Rect2(x, y, 136, 30), Color("#3a3352"), false)
+	var played := not r.is_empty()
+	var win := Cup.winner(r) if played else -1
+	for i in 2:
+		var team := a if i == 0 else b
+		var ty := y + 5 + i * 12
+		var label: String = "?" if team < 0 else Data.TEAMS[team]["name"]
+		var col := Color("#d8d4e8")
+		if played:
+			col = Color.WHITE if team == win else Color("#6e6a80")
+		if team == cup.you:
+			label = "> " + label
+			if not played or team == win:
+				col = Color("#7df0ff")
+		Art.text(self, Vector2(x + 6, ty), label, col)
+		if played:
+			var goals: int = r["sa"] if i == 0 else r["sb"]
+			Art.text(self, Vector2(x + 124, ty), str(goals), col)
+	if played and r["ot"]:
+		Art.text(self, Vector2(x + 104, y + 11), "OT", Color("#ffd23f"))
+
+
+func _draw_trophy(cx: float, y: float) -> void:
+	var gold := Color("#ffd23f")
+	var dark := Color("#c98a1a")
+	draw_rect(Rect2(cx - 13, y, 26, 4), dark)
+	draw_rect(Rect2(cx - 12, y + 1, 24, 12), gold)
+	draw_rect(Rect2(cx - 10, y + 13, 20, 3), gold)
+	draw_rect(Rect2(cx - 7, y + 16, 14, 2), dark)
+	draw_rect(Rect2(cx - 18, y + 2, 4, 9), gold, false)
+	draw_rect(Rect2(cx + 14, y + 2, 4, 9), gold, false)
+	draw_rect(Rect2(cx - 2, y + 18, 4, 6), dark)
+	draw_rect(Rect2(cx - 9, y + 24, 18, 4), gold)
+	draw_rect(Rect2(cx - 8, y + 3, 3, 8), Color(1, 1, 1, 0.6))

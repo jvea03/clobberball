@@ -305,7 +305,7 @@ func step(dt: float) -> void:
 			if ptimer <= 0.0 and not over:
 				over = true
 				Sfx.crowd(false)
-				finished.emit({"score": score, "stats": stats, "teams": teams, "humans": humans})
+				finished.emit({"score": score, "stats": stats, "teams": teams, "humans": humans, "overtime": overtime})
 			return
 	if over:
 		return
