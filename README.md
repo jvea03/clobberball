@@ -7,8 +7,10 @@ iPad. All art, sound and music are generated in code, so there are no asset file
 and use Share > Add to Home Screen for a full-screen icon.
 
 Touch controls: drag anywhere on the left side to move; the right-side buttons are
-SHOOT (hold, let go in the blue), PASS, LOB, DASH and ITEM. Without the ball they become
-SLIDE, SWAP and CHECK. The pause button is top right. Keyboard and gamepad still work.
+SHOOT (hold, let go in the blue; on a full Spark bar keep holding for the special),
+PASS, THRU (through pass), SPRINT (hold; uses stamina) and ITEM. Without the ball they
+become SLIDE (slide tackle), SWAP (switch player) and TACKLE (standing tackle);
+SPRINT and ITEM work the same with or without the ball. The pause button is top right. Keyboard and gamepad still work.
 
 **Clobber Cup:** pick a team from the title screen's CLOBBER CUP option and play a
 four-team knockout: win your semi-final, then beat the winner of the other semi in the

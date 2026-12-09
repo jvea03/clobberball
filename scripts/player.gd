@@ -30,6 +30,14 @@ var cool_slide := 0.0
 var cool_check := 0.0
 var cool_dash := 0.0
 var dash_t := 0.0
+var i_sprint := false     # sprint button held
+var sprint_t := 0.0        # AI sprint burst timer
+var stamina := 1.0
+var winded := false        # ran the stamina dry; must recover a bit first
+var pose_override := ""   # set by celebrations
+var face_override := ""
+var alpha := 1.0
+var slid := false        # true while getting up from a slide tackle
 var kick_t := 0.0
 var anim := 0.0
 

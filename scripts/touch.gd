@@ -19,8 +19,8 @@ func _buttons() -> Array:
 	return [
 		["shoot", "p1_shoot", Vector2(s.x - 44, s.y - 50), 23.0, "SHOOT", "SLIDE"],
 		["pass", "p1_pass", Vector2(s.x - 98, s.y - 30), 18.0, "PASS", "SWAP"],
-		["lob", "p1_lob", Vector2(s.x - 30, s.y - 106), 17.0, "LOB", "CHECK"],
-		["dash", "p1_dash", Vector2(s.x - 86, s.y - 92), 15.0, "DASH", "DASH"],
+		["lob", "p1_lob", Vector2(s.x - 32, s.y - 108), 19.0, "THRU", "TACKLE"],
+		["dash", "p1_dash", Vector2(s.x - 92, s.y - 90), 20.0, "SPRINT", "SPRINT"],
 		["item", "p1_item", Vector2(s.x - 146, s.y - 24), 14.0, "ITEM", "ITEM"],
 	]
 
@@ -66,6 +66,9 @@ func _touch_down(g: Game, index: int, at: Vector2) -> void:
 	g.touch_hints = true
 	get_viewport().set_input_as_handled()
 	if portrait() or g.over:
+		return
+	if g.cutscene():
+		g.skip_req = true
 		return
 	if g.paused:
 		g.touch_tap(at)
@@ -137,7 +140,7 @@ func _axis(action: String, amount: float) -> void:
 
 func _process(_dt: float) -> void:
 	var g := _game()
-	if g == null or g.over or g.paused:
+	if g == null or g.over or g.paused or g.cutscene():
 		if not _touches.is_empty() or _stick_on:
 			release_all()
 	if g != null and portrait() and not g.paused:
@@ -160,7 +163,7 @@ func _draw() -> void:
 	draw_circle(pc, 10.0, Color(0.05, 0.04, 0.09, 0.7))
 	draw_rect(Rect2(pc + Vector2(-4, -4), Vector2(3, 8)), Color.WHITE)
 	draw_rect(Rect2(pc + Vector2(1, -4), Vector2(3, 8)), Color.WHITE)
-	if g.paused or not _has_human(g):
+	if g.paused or not _has_human(g) or g.cutscene():
 		return
 	# Joystick
 	if _stick_on:
@@ -197,6 +200,10 @@ func _draw() -> void:
 			draw_texture(Art.item_icon(g.item[0]), (c - Vector2(5, 5)).floor())
 			continue
 		var label: String = b[4] if has_ball else b[5]
+		if id == "shoot" and has_ball and g.meter[0] >= 100.0:
+			label = "SPECIAL"
+		if id == "dash" and p.stamina < 1.0:
+			draw_arc(c, r + 3.0, -PI / 2.0, -PI / 2.0 + TAU * p.stamina, 32, Color("#ff8a8a") if p.winded else Color("#9df06a"), 2.0)
 		Art.text_c(self, c.x, floorf(c.y - 4.0), label, Color(1, 1, 1, 0.5 if dim else 1.0))
 		# Charge ring around SHOOT while it's held.
 		if id == "shoot" and p.charging:

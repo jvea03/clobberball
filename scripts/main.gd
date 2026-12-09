@@ -49,6 +49,10 @@ func _ready() -> void:
 			_shot_max = a.substr(11).to_int()
 		elif a.begins_with("--shot-gap="):
 			_shot_gap = a.substr(11).to_float()
+		elif a.begins_with("--teams="):
+			var tp := a.substr(8).split(",")
+			team_a = tp[0].to_int()
+			team_b = tp[1].to_int()
 		elif a == "--screen=help":
 			screen = Screen.HELP
 		elif a == "--screen=setup":
@@ -381,7 +385,7 @@ func _draw_title() -> void:
 	Art.text_c(self, 240, 66, "NO WHISTLES. NO MERCY. ALL GOALS.", Color("#f7f4ea"))
 	# A little parade across the title.
 	for i in Data.TEAMS.size():
-		var x := fposmod(t * 34.0 + i * 120.0, 560.0) - 50.0
+		var x := fposmod(t * 34.0 + i * 560.0 / Data.TEAMS.size(), 560.0) - 50.0
 		var f := "run%d" % (int(t * 9.0 + i) % 4)
 		_team_sprite(i, x, 208, "right", f)
 	var bx := fposmod(t * 34.0 + 62.0, 560.0) - 50.0
@@ -405,9 +409,9 @@ func _draw_help() -> void:
 		["MOVE", "WASD   ARROWS    ARROWS STICK", Color.WHITE],
 		["PASS", "J      Z         NUM1   A", Color.WHITE],
 		["SHOOT", "K      X         NUM2   X", Color.WHITE],
-		["LOB", "L      C         NUM3   B", Color.WHITE],
+		["THRU", "L      C         NUM3   B", Color.WHITE],
 		["ITEM", "U      V         NUM0   Y", Color.WHITE],
-		["DASH", "SPACE  B         ENTER  RB", Color.WHITE],
+		["SPRINT", "SPACE  B         ENTER  RB", Color.WHITE],
 	]
 	for l: Array in lines:
 		Art.text(self, Vector2(30, y), l[0], Color("#ffe14d"))
@@ -415,13 +419,14 @@ func _draw_help() -> void:
 		y += 11
 	y += 5
 	var tips := [
-		"NO BALL? PASS SWITCHES PLAYER. SHOOT IS A SLIDE",
-		"TACKLE. LOB IS A SHOULDER CHECK.",
+		"NO BALL? PASS SWITCHES PLAYER, SHOOT IS A SLIDE",
+		"TACKLE AND THRU IS A STANDING TACKLE THAT STEALS.",
+		"THRU PASS PLAYS A TEAMMATE INTO SPACE AHEAD.",
 		"HOLD SHOOT AND RELEASE IN THE BLUE ZONE FOR A",
 		"PERFECT SHOT. HOLD UP OR DOWN TO AIM.",
 		"PASSES, TACKLES AND PERFECTS BUILD SPARK. WHEN",
-		"IT'S FULL, A BLUE-ZONE RELEASE FIRES YOUR TEAM'S",
-		"COMET, WHICH KEEPERS RARELY STOP.",
+		"IT'S FULL, KEEP HOLDING SHOOT TO FIRE YOUR TEAM'S",
+		"SPECIAL COMET. HOLD SPRINT TO RUN, IT USES STAMINA.",
 		"KNOCK RIVALS INTO THE WALL FOR A BONK. HIT SOMEONE",
 		"FAR FROM THE BALL AND THEIR TEAM GETS AN ITEM.",
 	]

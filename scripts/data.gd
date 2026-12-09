@@ -26,6 +26,7 @@ static var TEAMS: Array = [
 		"speed": 1.12, "power": 0.92, "tackle": 0.95,
 		"comet": "LEAP", "comet_name": "LEAP COMET",
 		"blurb": "FAST. COMET HOPS OVER DEFENDERS.",
+		"celebrations": [["LILY PAD LEAP", "wave", "splash"], ["CROAK CHOIR", "bounce", "notes"], ["BELLY FLOP", "slide", "splash"], ["FLY SNATCH", "spin", "flies"], ["POND CONGA", "conga", "bubbles"]],
 	},
 	{
 		"name": "RUST FOXES", "short": "FOX", "species": "fox",
@@ -35,6 +36,7 @@ static var TEAMS: Array = [
 		"speed": 1.04, "power": 1.0, "tackle": 1.0,
 		"comet": "ZIGZAG", "comet_name": "ZIGZAG COMET",
 		"blurb": "BALANCED. COMET SWERVES WILDLY.",
+		"celebrations": [["TAIL CHASE", "orbit", "leaves"], ["MOON HOWL", "freeze", "notes", "cheer", "back"], ["POUNCE PILE", "pile", "stars"], ["SLY SHUFFLE", "shake", "confetti"], ["DEN DASH", "conga", "dust"]],
 	},
 	{
 		"name": "BOLT BOTS", "short": "BOT", "species": "bot",
@@ -44,6 +46,7 @@ static var TEAMS: Array = [
 		"speed": 0.94, "power": 1.14, "tackle": 1.02,
 		"comet": "OVERCLOCK", "comet_name": "OVERCLOCK COMET",
 		"blurb": "HEAVY SHOTS. COMET IS PURE SPEED.",
+		"celebrations": [["ROBOT DANCE", "robot", "sparks"], ["STACK ATTACK", "tower", "sparks"], ["SYSTEM REBOOT", "reboot", "smoke"], ["LASER SHOW", "laser", "lasers", "cheer", "front"], ["OVERHEAT", "shake", "smoke"]],
 	},
 	{
 		"name": "DIG DOZERS", "short": "DIG", "species": "mole",
@@ -53,6 +56,17 @@ static var TEAMS: Array = [
 		"speed": 0.98, "power": 0.98, "tackle": 1.18,
 		"comet": "DIVER", "comet_name": "DIRT DIVER",
 		"blurb": "BIG TACKLES. COMET TUNNELS UNDERGROUND.",
+		"celebrations": [["DIG DIG DIG", "dig", "dirt"], ["HARD HAT HOP", "wave", "stars"], ["TUNNEL TRAIN", "conga", "dirt"], ["DRILL SPIN", "fastspin", "dirt"], ["MOLE PILE", "pile", "dirt"]],
+	},
+	{
+		"name": "CHEESE HEADS", "short": "CHZ", "species": "cheese",
+		"kit": [Color("#c8323c"), Color("#fff1c1")],
+		"alt": [Color("#3d3a8f"), Color("#fff1c1")],
+		"gk": [Color("#5fd0a8"), Color("#1f3d33")],
+		"speed": 0.97, "power": 1.06, "tackle": 1.08,
+		"comet": "FONDUE", "comet_name": "FONDUE COMET",
+		"blurb": "STICKY. COMET LEAVES DEFENDERS STUCK.",
+		"celebrations": [["SAY CHEESE", "freeze", "flash", "cheer", "front"], ["CHEESE WHEEL", "orbit", "crumbs"], ["FONDUE FALLS", "tower", "drips"], ["GRATE SHAKE", "shake", "crumbs"], ["BIG CHEESE", "lift", "confetti"]],
 	},
 ]
 

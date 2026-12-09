@@ -91,6 +91,8 @@ static func _chase(g: Game, p: Player, skill: Dictionary, dt: float) -> void:
 	var holder := b.holder
 	if holder == null:
 		_go(p, b.pos + b.vel * 0.22, 1.0)
+		if p.pos.distance_to(b.pos) > 110.0 and p.stamina > 0.7 and randf() < dt * 2.0:
+			p.e_dash = true
 		return
 	var lead := holder.pos + holder.vel * 0.2
 	_go(p, lead, 1.0)
@@ -148,7 +150,9 @@ static func _attack(g: Game, p: Player, skill: Dictionary, dt: float) -> void:
 	if dist < rng and (near_d > 20.0 or randf() < 0.4):
 		p.i_shoot = true
 		p.e_shoot = true
-		if comet_ready or randf() < float(skill["perfect"]):
+		if comet_ready:
+			p.charge_target = 1.1   # hold until the special fires itself
+		elif randf() < float(skill["perfect"]):
 			p.charge_target = randf_range(Data.PERFECT_LO + 0.015, Data.PERFECT_HI - 0.02)
 		else:
 			p.charge_target = randf_range(0.4, 0.76)
@@ -227,6 +231,9 @@ static func _items(g: Game, team: int, _skill: Dictionary, dt: float) -> void:
 		user.e_item = true
 
 
+## Keeper positioning: stand on the line from the ball to the middle of the goal, come
+## further off the line when the ball is central (to narrow the angle) and hug the near
+## post when it's wide. Rush loose balls and close down a dribbler bearing in on goal.
 static func _keeper(g: Game, k: Player, skill: Dictionary) -> void:
 	k.i_shoot = false
 	if k.state != Player.State.RUN:
@@ -235,12 +242,23 @@ static func _keeper(g: Game, k: Player, skill: Dictionary) -> void:
 	var b: Ball = g.ball
 	var gx := g.own_goal_x(k.team)
 	var s := g.attack_dir(k.team)
-	var d := absf(b.pos.x - gx)
-	var out := 10.0 + clampf((320.0 - d) * 0.07, 0.0, 22.0)
-	var track := clampf(0.25 + (320.0 - d) / 420.0, 0.25, 0.8)
-	var ty := Data.H / 2.0 + (b.pos.y - Data.H / 2.0) * track
-	ty = clampf(ty, Data.H / 2.0 - Data.MOUTH + 4.0, Data.H / 2.0 + Data.MOUTH - 4.0)
-	var target := Vector2(gx + s * out, ty)
+	var goal := Vector2(gx, Data.H / 2.0)
+	var to_ball := b.pos - goal
+	var d := to_ball.length()
+	var dir := to_ball / maxf(d, 1.0)
+	if dir.x * s < 0.15:
+		dir = Vector2(s * 0.15, signf(dir.y) if dir.y != 0.0 else 1.0).normalized()
+	var central := absf(dir.x)          # 1 = straight on, 0 = from the corner flag
+	var out := lerpf(10.0, 38.0, central)
+	if d > 420.0:
+		out = 30.0                       # ball far away: relaxed, a step off the line
+	elif d < 170.0:
+		out += (170.0 - d) * 0.12 * central   # attacker closing in centrally: step up
+	var target := goal + dir * out
+	# From wide angles, shut the near post.
+	var post_lean := clampf((1.0 - central) * 1.5, 0.0, 1.0)
+	target.y = lerpf(target.y, Data.H / 2.0 + signf(dir.y) * (Data.MOUTH - 8.0), post_lean)
+	target.y = clampf(target.y, Data.H / 2.0 - Data.MOUTH + 6.0, Data.H / 2.0 + Data.MOUTH - 6.0)
 
 	if b.holder == null and b.shot_kind > 0 and b.shot_team != k.team and absf(b.vel.x) > 1.0:
 		var tt := (k.pos.x - b.pos.x) / b.vel.x
@@ -254,10 +272,16 @@ static func _keeper(g: Game, k: Player, skill: Dictionary) -> void:
 				k.vel = Vector2(0.0, signf(pred - k.pos.y)) * 205.0 * float(skill["keeper"])
 				k.facing = Vector2(s, 0.0)
 				return
-	elif b.holder == null and b.shot_kind == 0 and d < 96.0 and absf(b.pos.y - Data.H / 2.0) < 96.0:
-		# Rush a loose ball when no attacker gets there first.
+	elif b.holder == null and b.shot_kind == 0 and absf(b.pos.x - gx) < 100.0 and absf(b.pos.y - Data.H / 2.0) < 100.0:
+		# Rush a loose ball in the box when no attacker will get there first.
 		var mine := k.pos.distance_to(b.pos)
 		var near := g.nearest_opponent_to(b.pos, k.team)
 		if near == null or near.pos.distance_to(b.pos) > mine * 0.8:
 			target = b.pos
-	_go(k, target, 3.0)
+	elif b.holder != null and b.holder.team != k.team and d < 120.0 and central > 0.5:
+		# One-on-one: charge the dribbler to smother the shot.
+		target = b.holder.pos + b.holder.vel * 0.15
+	# Never wander out of the penalty box.
+	target.x = gx + s * clampf((target.x - gx) * s, 4.0, 100.0)
+	target.y = clampf(target.y, Data.H / 2.0 - 100.0, Data.H / 2.0 + 100.0)
+	_go(k, target, 2.0)

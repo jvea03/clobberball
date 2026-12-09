@@ -12,6 +12,10 @@ func _init() -> void:
 	_test_controls()
 	_test_comet_styles()
 	_test_cup()
+	_test_holder_control()
+	_test_keeper_range()
+	_test_keeper_play()
+	_test_goal_cutscene()
 	print("RESULT: %s (%d failures)" % ["PASS" if failures == 0 else "FAIL", failures])
 	quit(1 if failures > 0 else 0)
 
@@ -33,7 +37,7 @@ func _sim_matches() -> void:
 	var total_goals := 0
 	var n := 0
 	for diff in 3:
-		for pair in [[0, 1], [2, 3], [1, 2], [3, 0]]:
+		for pair in [[0, 1], [2, 3], [1, 2], [3, 4], [4, 0]]:
 			seed(1000 + diff * 10 + n)
 			var g := _new_game({"team0": pair[0], "team1": pair[1], "difficulty": diff, "arena": n % 3, "minutes": 3})
 			var ticks := 0
@@ -70,6 +74,140 @@ func _sim_matches() -> void:
 	var avg := float(total_goals) / n
 	print("  average goals per match: %.1f" % avg)
 	_check(avg >= 2.0 and avg <= 12.0, "scoring rate is sensible")
+
+
+func _test_holder_control() -> void:
+	print("--- control follows the ball ---")
+	seed(77)
+	var g := _new_game({"team0": 0, "team1": 3, "humans": [["p1_"], []], "difficulty": 1, "minutes": 2})
+	var ticks := 0
+	var bad := 0
+	var held := 0
+	while not g.over and ticks < 60 * 200:
+		# Let the AI drive the human team's controlled player too.
+		g.humans[0] = []
+		AI.think_team(g, 0, 0.0)
+		g.humans[0] = ["p1_"]
+		g.step(1.0 / 60.0)
+		ticks += 1
+		var h := g.ball.holder
+		if g.phase == Game.Phase.PLAY and h != null and h.team == 0 and h.role != Player.Role.KEEPER:
+			held += 1
+			if g.active[0] != h:
+				bad += 1
+	_check(held > 200 and bad == 0, "the ball carrier is always the controlled player (%d ticks with the ball, %d wrong)" % [held, bad])
+	g.free()
+
+
+func _test_keeper_range() -> void:
+	print("--- keeper vs shot distance ---")
+	var goals := {}
+	for dist in [110.0, 380.0]:
+		seed(9)
+		var scored := 0
+		for attempt in 60:
+			var g := _new_game({"team0": 1, "team1": 2, "difficulty": 1, "minutes": 3})
+			g._kickoff(0)
+			_run_to_play(g)
+			for q: Player in g.team_players[1]:
+				if q.role != Player.Role.KEEPER:
+					q.state = Player.State.STUN
+					q.st = 999.0
+			var sh: Player = g.team_players[0][0]
+			sh.pos = Vector2(Data.W - dist, Data.H / 2.0 + randf_range(-40.0, 40.0))
+			g.ball.holder = sh
+			sh.charge = 0.6
+			g._shoot(sh)
+			var guard := 0
+			while g.phase == Game.Phase.PLAY and g.ball.shot_kind > 0 and guard < 240:
+				g.step(1.0 / 60.0)
+				guard += 1
+			if g.score[0] == 1:
+				scored += 1
+			g.free()
+		goals[dist] = scored
+		print("  charged shots from %d px: %d/60 scored" % [int(dist), scored])
+	_check(goals[110.0] > goals[380.0] + 8, "close shots beat the keeper far more often than long ones")
+
+
+func _test_keeper_play() -> void:
+	print("--- keeper positioning and shoves ---")
+	seed(3)
+	# Team 1's keeper defends the right-hand goal (x = W).
+	var g := _new_game({"team0": 1, "team1": 2, "humans": [["p1_"], []], "difficulty": 1, "minutes": 3})
+	g._kickoff(0)
+	_run_to_play(g)
+	var k: Player = g.keepers[1]
+	var att: Player = g.team_players[0][0]
+	for q: Player in g.players:
+		if q != k and q != att:
+			q.state = Player.State.STUN
+			q.st = 999.0
+	att.pos = Vector2(Data.W - 210.0, Data.H / 2.0)
+	g.ball.holder = att
+	for i in 90:
+		att.state = Player.State.RUN
+		att.vel = Vector2.ZERO
+		att.pos = Vector2(Data.W - 210.0, Data.H / 2.0)
+		g.step(1.0 / 60.0)
+	var off_line := Data.W - k.pos.x
+	_check(off_line > 24.0, "keeper steps off the line for a central attacker (%.0f px out)" % off_line)
+	att.pos = Vector2(Data.W - 60.0, 30.0)
+	for i in 90:
+		att.state = Player.State.RUN
+		att.vel = Vector2.ZERO
+		att.pos = Vector2(Data.W - 60.0, 30.0)
+		g.step(1.0 / 60.0)
+	var near_post: bool = k.pos.y < Data.H / 2.0 - Data.MOUTH + 16.0 and Data.W - k.pos.x < 20.0
+	_check(near_post, "keeper covers the near post for a wide attacker (%.0f, %.0f)" % [k.pos.x, k.pos.y])
+	# Walk the attacker right up to the keeper.
+	k.cool_check = 0.0
+	att.state = Player.State.RUN
+	att.pos = k.pos + Vector2(-10.0, 0.0)
+	g.ball.holder = att
+	g.step(1.0 / 60.0)
+	_check(att.state == Player.State.STUN and g.ball.holder != att, "keeper shoves over an attacker who crowds him")
+	g.free()
+
+
+func _test_goal_cutscene() -> void:
+	print("--- goal celebration and replay ---")
+	seed(21)
+	var names := {}
+	for attempt in 40:
+		var g := _new_game({"team0": attempt % Data.TEAMS.size(), "team1": 2, "humans": [["p1_"], []], "difficulty": 1, "minutes": 3})
+		g._kickoff(0)
+		_run_to_play(g)
+		_ticks(g, 120)
+		g._goal_scored(0)
+		names[g.cel[0]] = true
+		if attempt == 0:
+			_check(g.phase == Game.Phase.GOAL and g.cel.size() >= 3, "a goal starts a celebration (%s)" % g.cel[0])
+			_ticks(g, 60)
+			_hold("p1_pass", 2, g)
+			_check(g.phase == Game.Phase.REPLAY, "J skips the celebration into the replay")
+			_ticks(g, 30)
+			_hold("p1_pass", 2, g)
+			_ticks(g, 1)
+			_check(g.phase == Game.Phase.READY, "J skips the replay to the kickoff")
+		elif attempt == 1:
+			var guard := 0
+			var saw_replay := false
+			var cine_before_replay := false
+			while g.phase != Game.Phase.READY and guard < 60 * 15:
+				g.step(1.0 / 60.0)
+				if g.cine and g.zoom > 1.5 and not saw_replay:
+					cine_before_replay = true
+				saw_replay = saw_replay or g.phase == Game.Phase.REPLAY
+				guard += 1
+			_check(cine_before_replay, "the celebration plays as a zoomed cutscene before the replay")
+			_check(saw_replay and g.phase == Game.Phase.READY, "unskipped, the celebration and replay play out (%.1fs)" % (guard / 60.0))
+		g.free()
+	var per_team := 0
+	for t: Dictionary in Data.TEAMS:
+		per_team += (t["celebrations"] as Array).size()
+	_check(per_team == 25, "five celebrations for each of the five teams")
+	_check(names.size() >= 15, "celebrations are picked at random (%d different seen)" % names.size())
 
 
 func _run_to_play(g: Game) -> void:
@@ -137,7 +275,7 @@ func _test_controls() -> void:
 		g.active[0] = h
 		_ticks(g, 2)
 		_hold("p1_lob", 2, g)
-		_check(g.ball.z > 0.0 or g.ball.vz != 0.0, "L lobs the ball into the air")
+		_check(g.ball.holder != h and g.ball.z <= 0.0 and g.ball.pass_target != null, "L plays a through pass along the ground")
 	_ticks(g, 120)
 
 	# Slide tackle and switch without the ball
@@ -179,6 +317,62 @@ func _test_controls() -> void:
 		_check(g.item[0] == Data.Item.NONE, "U uses %s" % Data.ITEM_NAMES[kind])
 		_ticks(g, 90)
 
+	# Standing tackle: L without the ball pokes it away cleanly (seeded, so repeatable).
+	var wins := 0
+	for attempt in 10:
+		g._kickoff(0)
+		_run_to_play(g)
+		var tk: Player = g.team_players[0][1]
+		var carrier: Player = g.team_players[1][1]
+		for q: Player in g.team_players[1]:
+			q.state = Player.State.STUN
+			q.st = 999.0
+		carrier.state = Player.State.RUN
+		carrier.st = 0.0
+		g.ball.holder = carrier
+		g.active[0] = tk
+		tk.state = Player.State.RUN
+		tk.pos = Vector2(300, 200)
+		tk.facing = Vector2.RIGHT
+		carrier.pos = Vector2(312, 200)
+		_ticks(g, 1)
+		_hold("p1_lob", 2, g)
+		_ticks(g, 10)
+		if g.ball.holder == tk and carrier.state != Player.State.STUN:
+			wins += 1
+	_check(wins >= 4, "L without the ball is a standing tackle that steals (%d/10)" % wins)
+
+	# Special: holding shoot on a full bar fires the comet without letting go.
+	g._kickoff(0)
+	_run_to_play(g)
+	for q: Player in g.team_players[1]:
+		q.state = Player.State.STUN
+		q.st = 999.0
+	var sc: Player = g.ball.holder
+	sc.pos = Vector2(Data.W - 200.0, Data.H / 2.0)
+	g.meter[0] = 100.0
+	Input.action_press("p1_shoot")
+	_ticks(g, 62)
+	var fired := g.ball.comet
+	Input.action_release("p1_shoot")
+	_check(fired and g.meter[0] == 0.0, "holding K on a full bar fires the special")
+	_ticks(g, 200)
+
+	# Sprint: holding it is faster and drains stamina.
+	g._kickoff(0)
+	_run_to_play(g)
+	var run: Player = g.active[0]
+	run.stamina = 1.0
+	Input.action_press("p1_up")
+	_ticks(g, 20)
+	var walk_v := run.vel.length()
+	Input.action_press("p1_dash")
+	_ticks(g, 20)
+	var sprint_v := run.vel.length()
+	Input.action_release("p1_dash")
+	Input.action_release("p1_up")
+	_check(sprint_v > walk_v * 1.3 and run.stamina < 0.9, "holding SPACE sprints and uses stamina (%.0f -> %.0f)" % [walk_v, sprint_v])
+
 	# Wall bonk
 	var victim: Player = g.team_players[1][3]
 	victim.state = Player.State.RUN
@@ -197,7 +391,7 @@ func _test_comet_styles() -> void:
 		var scored := 0
 		var fired := 0
 		for attempt in 12:
-			var g := _new_game({"team0": team, "team1": (team + 1) % 4, "humans": [["p1_"], []], "difficulty": 1, "minutes": 3})
+			var g := _new_game({"team0": team, "team1": (team + 1) % Data.TEAMS.size(), "humans": [["p1_"], []], "difficulty": 1, "minutes": 3})
 			g._kickoff(0)
 			_run_to_play(g)
 			var cap: Player = g.team_players[0][0]
@@ -206,7 +400,7 @@ func _test_comet_styles() -> void:
 			g.active[0] = cap
 			g.ball.holder = cap
 			cap.charging = true
-			cap.charge = 0.85
+			cap.charge = 1.0
 			g._shoot(cap)
 			if g.ball.comet:
 				fired += 1
@@ -228,13 +422,12 @@ func _test_cup() -> void:
 		seed(70 + team)
 		var c := Cup.new()
 		c.start(team)
+		# Three different rivals, drawn from the other teams.
 		var rivals := c.seeds.slice(1)
-		rivals.sort()
-		var expect: Array[int] = []
-		for i in Data.TEAMS.size():
-			if i != team:
-				expect.append(i)
-		_check(c.seeds[0] == team and rivals == expect, "%s cup draws the other three teams" % Data.TEAMS[team]["short"])
+		var fair := rivals.size() == 3
+		for r: int in rivals:
+			fair = fair and r != team and r >= 0 and r < Data.TEAMS.size() and rivals.count(r) == 1
+		_check(c.seeds[0] == team and fair, "%s cup draws three other teams" % Data.TEAMS[team]["short"])
 		_check(c.arenas[0] != c.arenas[1], "semi and final use different arenas")
 
 		# Win the semi, then the final.

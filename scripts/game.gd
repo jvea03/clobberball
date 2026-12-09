@@ -6,9 +6,9 @@ extends Node2D
 signal finished(result: Dictionary)
 signal quit_requested
 
-enum Phase { READY, PLAY, GOAL, END }
+enum Phase { READY, PLAY, GOAL, END, REPLAY }
 
-const BASE_SPEED := 108.0
+const BASE_SPEED := 88.0
 const FORMATION := [
 	Vector2(0.56, 0.5),   # captain
 	Vector2(0.44, 0.2),
@@ -70,6 +70,27 @@ var shake := 0.0
 var _prev: Array = [{}, {}]
 var _switch_cool := [0.0, 0.0]
 var _draw_list: Array = []
+
+# Goal celebration + replay
+var cel: Array = []
+var cel_team := 0
+var cel_time := 0.0
+var cel_anchor := Vector2.ZERO
+var cel_crew: Array[Player] = []
+var cel_star: Player
+var goal_t := 0.0            # time since the goal, before the cut to the cutscene
+var cine := false            # celebration cutscene is showing
+var zoom := 1.0
+var cut_t := 0.0             # REPLAY wipe
+const GOAL_HOLD := 1.3
+const CUT_LEN := 0.5
+var rec: Array = []           # last few seconds of play, one snapshot per tick
+var rep_frames: Array = []
+var rep_pos := 0.0
+var skip_req := false         # set by a tap on touch screens
+var _skip_prev: Dictionary = {}
+const REPLAY_TICKS := 180
+const SKIP_ACTIONS := ["p1_pass", "p1_shoot", "p2_pass", "p2_shoot", "m_ok"]
 
 
 func setup(cfg: Dictionary) -> void:
@@ -191,6 +212,9 @@ func _kickoff(team: int) -> void:
 		var s := attack_dir(p.team)
 		p.state = Player.State.RUN
 		p.frozen = false
+		p.pose_override = ""
+		p.face_override = ""
+		p.alpha = 1.0
 		p.vel = Vector2.ZERO
 		p.z = 0.0
 		p.vz = 0.0
@@ -294,12 +318,25 @@ func step(dt: float) -> void:
 			if ball.holder != null:
 				stats["possession"][ball.holder.team] += dt
 		Phase.GOAL:
-			ptimer -= dt
-			if ptimer <= 0.0:
-				if overtime or (clock <= 0.0 and score[0] != score[1]):
-					_end_match()
-				else:
-					_kickoff(kick_team)
+			_update_ball(dt)
+			if not cine:
+				goal_t += dt
+				_update_cam(dt)
+				if _skip_wanted() and goal_t > 0.4:
+					_start_replay()
+				elif goal_t >= GOAL_HOLD:
+					_start_cine()
+				return
+			Celebration.update(self, dt)
+			_update_cam(dt, cel_anchor + Vector2(0.0, -12.0))
+			if cel_time >= Celebration.LENGTH or _skip_wanted():
+				_start_replay()
+			return
+		Phase.REPLAY:
+			if _skip_wanted():
+				rep_pos = 1e9
+			_replay_step(dt)
+			return
 		Phase.END:
 			ptimer -= dt
 			if ptimer <= 0.0 and not over:
@@ -328,13 +365,26 @@ func step(dt: float) -> void:
 	_update_ball(dt)
 	if phase == Phase.PLAY:
 		_update_keepers()
+		_keeper_shove()
 		_update_capture()
 	_update_shots(dt)
 	_update_pads(dt)
 	_update_crates(dt)
 	for p: Player in players:
 		p.clear_events()
+	if phase == Phase.PLAY:
+		for team in 2:
+			_sync_holder(team)
+		_record()
 	_update_cam(dt)
+
+
+## Whoever on a human team has the ball is always the one under control.
+func _sync_holder(team: int) -> void:
+	if humans[team].is_empty() or ball.holder == null:
+		return
+	if ball.holder.team == team and ball.holder.role != Player.Role.KEEPER:
+		_set_active(team, ball.holder)
 
 
 func _end_match() -> void:
@@ -398,6 +448,8 @@ func _read_human(team: int, dt: float) -> void:
 	p.e_lob = _edge(team, "lob")
 	p.e_item = _edge(team, "item")
 	p.e_dash = _edge(team, "dash")
+	p.e_dash = false
+	p.i_sprint = _pressed(team, "dash")
 	p.is_human = true
 
 
@@ -433,6 +485,7 @@ func _set_active(team: int, p: Player) -> void:
 	var old: Player = active[team]
 	old.is_human = false
 	old.i_shoot = false
+	old.i_sprint = false
 	old.clear_events()
 	active[team] = p
 	p.is_human = true
@@ -460,6 +513,7 @@ func _update_player(p: Player, dt: float) -> void:
 	p.cool_check = maxf(0.0, p.cool_check - dt)
 	p.cool_dash = maxf(0.0, p.cool_dash - dt)
 	p.dash_t = maxf(0.0, p.dash_t - dt)
+	p.sprint_t = maxf(0.0, p.sprint_t - dt)
 	p.kick_t = maxf(0.0, p.kick_t - dt)
 
 	if p.z > 0.0 or p.vz != 0.0:
@@ -482,16 +536,28 @@ func _update_player(p: Player, dt: float) -> void:
 					sp *= 0.9
 				if p.charging:
 					sp *= 0.55
-				if p.dash_t > 0.0:
-					sp *= 2.0
+				var want_sprint := (p.i_sprint or p.sprint_t > 0.0) and p.i_move.length() > 0.2
+				if p.winded and p.stamina > 0.35:
+					p.winded = false
+				if want_sprint and not p.winded and p.stamina > 0.0:
+					sp *= 1.55
+					p.stamina = maxf(0.0, p.stamina - dt / 1.8)
+					p.dash_t = 0.06
+					if p.stamina <= 0.0:
+						p.winded = true
+				else:
+					p.stamina = minf(1.0, p.stamina + dt / 2.6)
 				if p.role == Player.Role.KEEPER:
 					sp *= 1.05
 				p.vel = p.vel.move_toward(p.i_move * sp, 1100.0 * dt)
 				if p.i_move.length() > 0.1:
 					p.facing = p.i_move.normalized()
+				if p.dash_t > 0.0:
+					_flames(p)
 		Player.State.SLIDE:
 			p.st -= dt
 			p.vel = p.vel.move_toward(Vector2.ZERO, 340.0 * dt)
+			_slide_dust(p)
 			_contacts(p)
 			if p.st <= 0.0:
 				p.state = Player.State.RECOVER
@@ -509,6 +575,7 @@ func _update_player(p: Player, dt: float) -> void:
 			p.vel = p.vel.move_toward(Vector2.ZERO, 500.0 * dt)
 			if p.st <= 0.0:
 				p.state = Player.State.RUN
+				p.slid = false
 		Player.State.STUN:
 			p.st -= dt
 			p.vel = p.vel.move_toward(Vector2.ZERO, 420.0 * dt)
@@ -543,11 +610,8 @@ func _actions(p: Player, dt: float) -> void:
 	var has_ball := ball.holder == p
 	if p.e_item:
 		_use_item(p)
-	if p.e_dash and p.cool_dash <= 0.0:
-		p.dash_t = 0.2
-		p.cool_dash = 1.4
-		burst(p.pos, 5, Color("#f7f4ea"), 40.0, 0.25)
-		Sfx.play("wall", -4.0)
+	if p.e_dash:
+		p.sprint_t = 0.9   # AI taps sprint for a short burst
 	if has_ball:
 		if p.e_shoot and not p.charging:
 			p.charging = true
@@ -555,21 +619,25 @@ func _actions(p: Player, dt: float) -> void:
 		if p.charging:
 			if p.i_shoot:
 				p.charge = minf(1.0, p.charge + dt / Data.CHARGE_TIME)
-				if meter[p.team] >= 100.0 and p.charge >= Data.PERFECT_LO and p.charge <= Data.PERFECT_HI:
-					burst(p.pos, 1, Color("#ffb03a"), 50.0, 0.3)
+				if meter[p.team] >= 100.0:
+					burst(p.pos, 1, Color("#ffb03a"), 30.0 + 60.0 * p.charge, 0.3)
+					if p.charge >= 1.0:
+						_shoot(p)
+						return
 			else:
 				_shoot(p)
 				return
 		if p.e_pass:
 			_pass(p, false)
 		elif p.e_lob:
-			_pass(p, true)
+			_through(p)
 	else:
 		p.charging = false
 		p.charge = 0.0
 		if p.e_shoot and p.cool_slide <= 0.0:
 			p.state = Player.State.SLIDE
-			p.st = 0.36
+			p.st = 0.42
+			p.slid = true
 			p.cool_slide = 1.0
 			p.vel = p.facing * 245.0 * p.tackle
 			burst(p.pos, 4, Color("#d8e8c8"), 30.0, 0.3)
@@ -580,6 +648,30 @@ func _actions(p: Player, dt: float) -> void:
 			p.cool_check = 0.7
 			p.vel = p.facing * 200.0
 			Sfx.play("wall")
+
+
+## Fire licking off the boots while sprinting.
+func _flames(p: Player) -> void:
+	if fx.size() > 520:
+		return
+	var back := -p.facing.normalized()
+	var cols := [Color("#fff4a8"), Color("#ffd23f"), Color("#ff8a2a"), Color("#e8413c")]
+	for i in 2:
+		fx.append({"pos": p.pos + back * 3.0 + Vector2(randf_range(-3, 3), randf_range(-1, 1)),
+			"vel": back * randf_range(30, 70) + Vector2(randf_range(-10, 10), randf_range(-45, -20)),
+			"life": randf_range(0.18, 0.32), "max": 0.32, "col": cols[randi() % cols.size()],
+			"size": 2 if randf() < 0.6 else 3})
+
+
+## Turf kicked up behind a slide tackle.
+func _slide_dust(p: Player) -> void:
+	if fx.size() > 520 or randf() > 0.7:
+		return
+	var back := -p.facing.normalized()
+	var c := Color("#e6e0c8") if randf() < 0.5 else (Data.ARENAS[arena]["grass"][0] as Color).lightened(0.25)
+	fx.append({"pos": p.pos + back * 6.0 + Vector2(randf_range(-2, 2), randf_range(-1, 1)),
+		"vel": back * randf_range(10, 40) + Vector2(randf_range(-12, 12), randf_range(-30, -8)),
+		"life": randf_range(0.2, 0.4), "max": 0.4, "col": c, "size": 2})
 
 
 func _move_player(p: Player, dt: float) -> void:
@@ -649,11 +741,8 @@ func _contacts(p: Player) -> void:
 		var dir := q.pos - p.pos
 		dir = p.facing if dir.length() < 0.5 else dir.normalized()
 		var had := ball.holder == q
-		if p.state == Player.State.CHECK and had and randf() > 0.6 * p.tackle:
-			# Shrugged off.
-			q.vel += dir * 90.0
-			p.state = Player.State.RECOVER
-			p.st = 0.25
+		if p.state == Player.State.CHECK:
+			_standing_tackle(p, q, dir, had)
 			return
 		var loose_far: bool = not had and q.pos.distance_to(ball.pos) > 45.0
 		knock(q, dir, 185.0 * p.tackle, 0.75, p.team)
@@ -670,6 +759,44 @@ func _contacts(p: Player) -> void:
 			add_meter(q.team, 3.0)
 			if item[q.team] == Data.Item.NONE:
 				_give_item(q.team, q.pos)
+
+
+## Standing tackle: a quick poke at the ball. A clean win takes the ball outright and
+## leaves the carrier staggering; it never knocks anyone over, so it's never a cheap shot.
+func _standing_tackle(p: Player, q: Player, dir: Vector2, had: bool) -> void:
+	p.state = Player.State.RECOVER
+	p.st = 0.2
+	p.vel *= 0.3
+	if not had:
+		q.vel += dir * 70.0
+		return
+	if randf() > 0.7 * p.tackle:
+		q.vel += dir * 60.0
+		float_text(q.pos, "DODGED!", Color("#d8d4e8"))
+		Sfx.play("wall")
+		return
+	ball.clear_shot()
+	ball.holder = p
+	ball.vel = Vector2.ZERO
+	ball.z = 0.0
+	ball.vz = 0.0
+	ball.pass_target = null
+	ball.pass_from = null
+	ball.last_team = p.team
+	ball.last_touch = p
+	q.charging = false
+	q.charge = 0.0
+	q.state = Player.State.RECOVER
+	q.st = 0.35
+	q.vel = dir * 80.0
+	p.hold_t = 0.0
+	p.pass_after = randf_range(0.9, 2.6)
+	p.think = randf_range(0.05, 0.2)
+	stats["tackles"][p.team] += 1
+	add_meter(p.team, 3.0)
+	float_text(p.pos, "STOLEN!", Color("#9df06a"))
+	burst(q.pos, 5, Color("#f7f4ea"), 50.0, 0.25)
+	Sfx.play("tackle", -4.0)
 
 
 func knock(q: Player, dir: Vector2, power: float, stun: float, by_team: int) -> void:
@@ -734,6 +861,38 @@ func _pass(p: Player, lob: bool) -> void:
 	stats["passes"][p.team] += 1
 
 
+## Through pass: a firm ground ball into the space ahead of a teammate, toward goal.
+func _through(p: Player) -> void:
+	var s := attack_dir(p.team)
+	var fwd := Vector2(s, 0.0)
+	var dir := p.i_move if p.i_move.length() > 0.1 else fwd
+	var m := best_mate(p, (dir.normalized() + fwd).normalized())
+	if m == null:
+		return
+	var target := m.pos + fwd * 72.0 + Vector2(0.0, (Data.H / 2.0 - m.pos.y) * 0.15)
+	target.x = clampf(target.x, 20.0, Data.W - 20.0)
+	target.y = clampf(target.y, 20.0, Data.H - 20.0)
+	var to := target - p.pos
+	var spd := clampf(to.length() * 1.3 + 110.0, 200.0, 340.0)
+	ball.holder = null
+	ball.clear_shot()
+	ball.vel = to.normalized() * spd
+	ball.vz = 0.0
+	ball.z = 0.0
+	ball.pos = p.pos + to.normalized() * 8.0
+	ball.pass_from = p
+	ball.pass_target = m
+	ball.last_team = p.team
+	ball.last_touch = p
+	ball.lock_p = p
+	ball.lock = 0.3
+	p.kick_t = 0.18
+	p.charging = false
+	p.facing = to.normalized()
+	stats["passes"][p.team] += 1
+	Sfx.play("kick", -2.0)
+
+
 func _shoot(p: Player) -> void:
 	var c := p.charge
 	p.charging = false
@@ -761,6 +920,7 @@ func _shoot(p: Player) -> void:
 	ball.clear_shot()
 	ball.shot_team = p.team
 	ball.shooter = p
+	ball.shot_from = p.pos
 	ball.last_team = p.team
 	ball.last_touch = p
 	ball.lock_p = p
@@ -769,7 +929,7 @@ func _shoot(p: Player) -> void:
 	ball.pos = p.pos + dir * 8.0
 	stats["shots"][p.team] += 1
 
-	if meter[p.team] >= 100.0 and c >= Data.PERFECT_LO and dist < 420.0:
+	if meter[p.team] >= 100.0 and c >= 1.0:
 		_launch_comet(p, dir)
 		return
 
@@ -807,6 +967,7 @@ func _launch_comet(p: Player, dir: Vector2) -> void:
 		"ZIGZAG": ball.comet_speed = 275.0
 		"DIVER": ball.comet_speed = 290.0
 		"LEAP": ball.comet_speed = 280.0
+		"FONDUE": ball.comet_speed = 255.0
 	ball.vel = dir * ball.comet_speed
 	freeze = 0.45
 	flash = 0.5
@@ -962,6 +1123,23 @@ func _update_comet(dt: float) -> void:
 			col = Color("#ff7a2f")
 		"OVERCLOCK":
 			col = Color("#59e6f0")
+		"FONDUE":
+			# A slow, wobbling glob that glues everyone nearby to the turf.
+			b.pos += side * sin(b.comet_t * 5.0) * 16.0 * clampf(left / 110.0, 0.0, 1.0)
+			col = Color("#ffd23f") if randf() < 0.6 else Color("#fff1c1")
+			for q: Player in team_players[1 - b.shot_team]:
+				if q.state == Player.State.STUN or q in b.stuck_checked:
+					continue
+				if q.pos.distance_to(b.pos) > 24.0:
+					continue
+				b.stuck_checked.append(q)
+				# Keepers have a coin-flip chance to stay clean.
+				if q.role == Player.Role.KEEPER and randf() < 0.5:
+					continue
+				knock(q, Vector2.ZERO, 0.0, 1.3, b.shot_team)
+				burst(q.pos, 8, Color("#ffd23f"), 40.0, 0.4)
+				float_text(q.pos, "STUCK!", Color("#ffd23f"))
+				Sfx.play("spring", -6.0)
 		"DIVER":
 			if left > 70.0:
 				b.hidden = true
@@ -1031,6 +1209,168 @@ func _goal_scored(team: int) -> void:
 		if p.state != Player.State.STUN:
 			p.state = Player.State.CHEER if p.team == team else Player.State.SAD
 		p.vel = Vector2.ZERO
+	var star: Player = scorer if scorer != null and scorer.team == team and scorer.role != Player.Role.KEEPER else team_players[team][0]
+	Celebration.pick(self, team, star)
+	goal_t = 0.0
+	_prime_skip()
+
+
+## Keepers don't put up with crowding: an attacker who gets right next to one is shoved over.
+func _keeper_shove() -> void:
+	for k: Player in keepers:
+		if k.state != Player.State.RUN or k.cool_check > 0.0:
+			continue
+		for q: Player in team_players[1 - k.team]:
+			if q.role == Player.Role.KEEPER or q.state == Player.State.STUN or q.z > 4.0:
+				continue
+			if k.pos.distance_to(q.pos) > 13.0:
+				continue
+			var dir := q.pos - k.pos
+			dir = Vector2(attack_dir(k.team), 0.0) if dir.length() < 0.5 else dir.normalized()
+			knock(q, dir, 170.0, 0.7, k.team)
+			k.cool_check = 1.0
+			k.kick_t = 0.25
+			k.facing = dir
+			float_text(q.pos, "SHOVED!", Color("#ff8a8a"))
+			burst(q.pos, 6, Color("#f7f4ea"), 60.0, 0.3)
+			Sfx.play("tackle")
+			shake = maxf(shake, 1.5)
+			break
+
+
+func _record() -> void:
+	var fr: Array = []
+	for p: Player in players:
+		fr.append(PackedFloat32Array([p.pos.x, p.pos.y, p.z, p.facing.x, p.facing.y, float(p.state), p.st,
+			p.kick_t, 1.0 if p.frozen else 0.0, p.anim, p.dash_t, 1.0 if p.slid else 0.0, p.vel.x, p.vel.y]))
+	fr.append(PackedFloat32Array([ball.pos.x, ball.pos.y, ball.z, 1.0 if ball.hidden else 0.0,
+		1.0 if ball.comet else 0.0, ball.spin]))
+	rec.append(fr)
+	if rec.size() > REPLAY_TICKS:
+		rec.pop_front()
+
+
+func _apply_frame(fr: Array) -> void:
+	for i in players.size():
+		var d: PackedFloat32Array = fr[i]
+		var p: Player = players[i]
+		p.pos = Vector2(d[0], d[1])
+		p.z = d[2]
+		p.facing = Vector2(d[3], d[4])
+		p.state = int(d[5]) as Player.State
+		p.st = d[6]
+		p.kick_t = d[7]
+		p.frozen = d[8] > 0.5
+		p.anim = d[9]
+		p.dash_t = d[10]
+		p.slid = d[11] > 0.5
+		p.vel = Vector2(d[12], d[13])
+		p.charging = false
+		p.pose_override = ""
+		p.face_override = ""
+		p.alpha = 1.0
+	var b: PackedFloat32Array = fr[players.size()]
+	ball.holder = null
+	ball.in_net = false
+	ball.pos = Vector2(b[0], b[1])
+	ball.z = b[2]
+	ball.hidden = b[3] > 0.5
+	ball.comet = b[4] > 0.5
+	ball.spin = b[5]
+
+
+## Hard cut from the goal to a close-up, letterboxed celebration.
+func _start_cine() -> void:
+	Celebration.stage(self)
+	cine = true
+	zoom = 2.0
+	banner_t = 0.0
+	shake = 0.0
+	flash = 0.3
+	cam = cel_anchor + Vector2(0.0, -12.0)
+	_update_cam(0.0, cam)
+
+
+func _start_replay() -> void:
+	cine = false
+	zoom = 1.0
+	shake = 0.0
+	flash = 0.0
+	banner_t = 0.0
+	rep_frames = rec.duplicate()
+	rec.clear()
+	for p: Player in players:
+		p.pose_override = ""
+		p.face_override = ""
+		p.alpha = 1.0
+	if rep_frames.size() < 20:
+		_after_goal()
+		return
+	phase = Phase.REPLAY
+	rep_pos = 0.0
+	cut_t = CUT_LEN
+	_apply_frame(rep_frames[0])
+	cam = ball.pos
+	_update_cam(0.0)
+	_prime_skip()
+
+
+## Plays the last three seconds back, dropping to slow motion for the finish.
+func _replay_step(dt: float) -> void:
+	var n := rep_frames.size()
+	if rep_pos >= n - 1:
+		rep_frames.clear()
+		_after_goal()
+		return
+	if cut_t > 0.0:
+		cut_t -= dt
+		return
+	var rate := 1.0 if rep_pos < n - 50 else 0.4
+	rep_pos += dt * 60.0 * rate
+	if rep_pos >= n - 1:
+		rep_frames.clear()
+		_after_goal()
+		return
+	_apply_frame(rep_frames[int(rep_pos)])
+	if ball.comet and randf() < 0.8:
+		burst(ball.pos + Vector2(0, -ball.z), 1, Color("#ffb03a"), 30.0, 0.3)
+	_update_cam(dt)
+
+
+func _after_goal() -> void:
+	cine = false
+	zoom = 1.0
+	cut_t = 0.0
+	for p: Player in players:
+		p.pose_override = ""
+		p.face_override = ""
+		p.alpha = 1.0
+	if overtime or (clock <= 0.0 and score[0] != score[1]):
+		_end_match()
+	else:
+		_kickoff(kick_team)
+
+
+## Remember which skip buttons are already down, so a held button doesn't skip.
+func _prime_skip() -> void:
+	skip_req = false
+	for a: String in SKIP_ACTIONS:
+		_skip_prev[a] = Input.is_action_pressed(a)
+
+
+func _skip_wanted() -> bool:
+	var want := skip_req
+	skip_req = false
+	for a: String in SKIP_ACTIONS:
+		var now := Input.is_action_pressed(a)
+		if now and not bool(_skip_prev.get(a, true)):
+			want = true
+		_skip_prev[a] = now
+	return want
+
+
+func cutscene() -> bool:
+	return phase == Phase.GOAL or phase == Phase.REPLAY
 
 
 func _update_keepers() -> void:
@@ -1055,12 +1395,16 @@ func _update_keepers() -> void:
 			continue
 		var chance := 1.0
 		match b.shot_kind:
-			1: chance = 0.92
-			2: chance = 0.78
-			3: chance = 0.55
-			4: chance = 0.25
-		var from_far := clampf(absf(b.pos.x - (b.shooter.pos.x if b.shooter != null else b.pos.x)) / 300.0, 0.0, 1.0)
-		chance = clampf(chance * float(skill[k.team]["keeper"]) + from_far * 0.18, 0.0, 0.96)
+			1: chance = 0.96
+			2: chance = 0.88
+			3: chance = 0.68
+			4: chance = 0.32
+		# Long shots give the keeper time to read them; close-range shots are hard to stop.
+		var dist := b.shot_from.distance_to(Vector2(own_goal_x(k.team), Data.H / 2.0))
+		var range_bonus := clampf((dist - 140.0) / 260.0, -0.15, 1.0) * (0.18 if b.shot_kind == 4 else 0.38)
+		# Every save tires the keeper a little, so scoring gets slightly easier as the match goes on.
+		var fatigue := minf(0.3, float(stats["saves"][k.team]) * 0.035)
+		chance = clampf(chance * float(skill[k.team]["keeper"]) + range_bonus - fatigue, 0.0, 0.97)
 		if randf() > chance:
 			b.beaten.append(k)
 			continue
@@ -1354,16 +1698,18 @@ func _update_fx(dt: float) -> void:
 		bump_flash[i] = maxf(0.0, bump_flash[i] - dt)
 
 
-func _update_cam(dt: float) -> void:
+func _update_cam(dt: float, focus: Variant = null) -> void:
 	var target := ball.pos
 	target.y -= ball.z * 0.5
+	if focus is Vector2:
+		target = focus
 	cam = cam.lerp(target, 1.0 - exp(-5.5 * dt))
 	if is_inside_tree():
 		var vs := get_viewport_rect().size
 		vw = vs.x
 		vh = vs.y
-	var hw := vw / 2.0
-	var hh := vh / 2.0
+	var hw := vw / (2.0 * zoom)
+	var hh := vh / (2.0 * zoom)
 	cam.x = clampf(cam.x, -Data.MX + hw, Data.W + Data.MX - hw)
 	cam.y = clampf(cam.y, -Data.TOP + hh, Data.H + Data.BOT - hh)
 
@@ -1374,10 +1720,10 @@ func _draw() -> void:
 	var vs := get_viewport_rect().size
 	vw = vs.x
 	vh = vs.y
-	var off := (cam - vs / 2.0).floor()
+	var off := (cam - vs / (2.0 * zoom)).floor()
 	if shake > 0.0:
 		off += Vector2(randf_range(-shake, shake), randf_range(-shake, shake)).floor()
-	draw_set_transform(-off)
+	draw_set_transform(-off * zoom, 0.0, Vector2(zoom, zoom))
 	_draw_world()
 	draw_set_transform(Vector2.ZERO)
 	_draw_hud()
@@ -1407,21 +1753,33 @@ func _draw_world() -> void:
 
 	# Shadows
 	for p: Player in players:
+		if cine and not cel_crew.has(p):
+			continue
 		draw_texture(Art.shadow(14), (p.pos - Vector2(7, 2)).floor())
+	for team in 2:
+		if humans[team].is_empty() or cine:
+			continue
+		var ap: Player = active[team]
+		var rc := Color("#ffe14d") if team == 0 else Color("#7df0ff")
+		if int(time_s * 4.0) % 2 == 0:
+			rc = rc.lightened(0.35)
+		draw_texture(Art.ring(rc), (ap.pos - Vector2(10, 4)).floor())
 	for c: Dictionary in crates:
 		draw_texture(Art.shadow(12), ((c["pos"] as Vector2) - Vector2(6, 1)).floor())
-	if not ball.hidden:
+	if not ball.hidden and not cine:
 		draw_texture(Art.shadow(8), (ball.pos - Vector2(4, 1)).floor())
 
 	# Y-sorted actors
 	_draw_list.clear()
 	for p: Player in players:
+		if cine and not cel_crew.has(p):
+			continue
 		_draw_list.append([p.pos.y, 0, p])
 	for c: Dictionary in crates:
 		_draw_list.append([(c["pos"] as Vector2).y, 1, c])
 	for s: Dictionary in shots:
 		_draw_list.append([(s["pos"] as Vector2).y, 2, s])
-	if not ball.hidden:
+	if not ball.hidden and not cine:
 		_draw_list.append([ball.pos.y + 0.5, 3, ball])
 	_draw_list.sort_custom(func(l: Array, r: Array) -> bool: return l[0] < r[0])
 	for e: Array in _draw_list:
@@ -1473,10 +1831,13 @@ func _draw_player(p: Player) -> void:
 	var pose := "idle"
 	match p.state:
 		Player.State.SLIDE:
-			pose = "slide"
+			pose = "slide0" if p.st > 0.34 else "slide1"
+			f = "right" if p.facing.x >= 0.0 else "left"
+		Player.State.RECOVER when p.slid:
+			pose = "slide0"
 			f = "right" if p.facing.x >= 0.0 else "left"
 		Player.State.DIVE:
-			pose = "slide"
+			pose = "dive"
 			f = "right" if p.facing.x >= 0.0 else "left"
 		Player.State.STUN:
 			pose = "idle" if p.frozen else "down"
@@ -1496,6 +1857,10 @@ func _draw_player(p: Player) -> void:
 					f = "right" if p.facing.x >= 0.0 else "left"
 			elif p.vel.length() > 12.0:
 				pose = "run%d" % (int(p.anim * 0.14) % 4)
+	if p.pose_override != "":
+		pose = p.pose_override
+	if p.face_override != "":
+		f = p.face_override
 	var tex := Art.player(p.species, p.kit, p.kit_key, p.role, f, pose)
 	var mod := Color.WHITE
 	if p.frozen:
@@ -1504,6 +1869,16 @@ func _draw_player(p: Player) -> void:
 		mod = Color(1.35, 1.0, 0.85)
 	elif p.state == Player.State.STUN and p.st < 0.3 and int(time_s * 20.0) % 2 == 0:
 		mod = Color(1, 1, 1, 0.5)
+	if p.alpha < 1.0:
+		mod.a *= p.alpha
+	if p.dash_t > 0.0 and p.state == Player.State.RUN:
+		# Flickering flame tongues trailing the boots.
+		var back := -p.facing.normalized()
+		var base := (p.pos + back * 4.0).floor()
+		var fl := float(int(time_s * 30.0) % 3)
+		draw_rect(Rect2((base + back * (7.0 + fl)).floor() - Vector2(1, 3), Vector2(3, 3)), Color("#e8413c"))
+		draw_rect(Rect2((base + back * (4.0 + fl * 0.5)).floor() - Vector2(2, 4), Vector2(4, 4)), Color("#ff8a2a"))
+		draw_rect(Rect2(base - Vector2(2, 4), Vector2(4, 3)), Color("#ffe14d"))
 	draw_texture(tex, (p.pos - Vector2(12, 22 + p.z)).floor(), mod)
 	if p.state == Player.State.STUN and not p.frozen:
 		var ang := time_s * 9.0
@@ -1522,6 +1897,9 @@ func _draw_charge(p: Player) -> void:
 	draw_rect(Rect2(at + Vector2(lo, 0), Vector2(hi - lo, 3)), Color("#2f8fa8"))
 	var perfect := p.charge >= Data.PERFECT_LO and p.charge <= Data.PERFECT_HI
 	var col := Color("#7df0ff") if perfect else (Color("#ffb03a") if p.charge < Data.PERFECT_LO else Color("#ff5a5a"))
+	if meter[p.team] >= 100.0:
+		col = Color("#fff4c2") if int(time_s * 12.0) % 2 == 0 else Color("#ffb03a")
+		Art.text_c(self, p.pos.x, at.y + 5.0, "SPECIAL", col)
 	draw_rect(Rect2(at, Vector2(floorf(p.charge * w), 3)), col)
 
 
@@ -1533,15 +1911,20 @@ func _draw_cursors() -> void:
 		var col := Color("#ffe14d") if team == 0 else Color("#7df0ff")
 		var y := p.pos.y - 28.0 - p.z + sin(time_s * 7.0) * 1.5
 		var x := floorf(p.pos.x)
-		draw_rect(Rect2(x - 3, floorf(y), 6, 1), col)
-		draw_rect(Rect2(x - 2, floorf(y) + 1, 4, 1), col)
-		draw_rect(Rect2(x - 1, floorf(y) + 2, 2, 1), col)
+		if p.stamina < 1.0 and not p.charging:
+			var sw := 14.0
+			var sa := (p.pos + Vector2(-sw / 2.0, 4.0)).floor()
+			draw_rect(Rect2(sa - Vector2.ONE, Vector2(sw + 2.0, 3.0)), Color("#1a1423"))
+			draw_rect(Rect2(sa, Vector2(floorf(sw * p.stamina), 1.0)), Color("#ff8a8a") if p.winded else Color("#9df06a"))
 		var tag := "P1" if team == 0 else "P2"
 		if humans[0].size() + humans[1].size() > 2:
 			Art.text_c(self, x, floorf(y) - 9, tag, col)
 
 
 func _draw_hud() -> void:
+	if cine:
+		_draw_cine_hud()
+		return
 	# Score bar
 	draw_rect(Rect2(0, 0, vw, 13), Color(0.06, 0.05, 0.1, 0.82))
 	var t0: Dictionary = teams[0]
@@ -1574,9 +1957,26 @@ func _draw_hud() -> void:
 		Art.text_c(self, vw / 2.0, floorf(vh * 0.62), "LEFT THUMB MOVES. HOLD SHOOT AND", Color("#fff4c2"))
 		Art.text_c(self, vw / 2.0, floorf(vh * 0.62) + 10, "LET GO WHEN THE BAR IS IN THE BLUE.", Color("#fff4c2"))
 	elif show_hints:
-		Art.text_c(self, vw / 2.0, vh - 70, "J PASS   K SHOOT/TACKLE   L LOB/CHECK", Color("#fff4c2"))
-		Art.text_c(self, vw / 2.0, vh - 60, "U ITEM   SPACE DASH   HOLD K, RELEASE IN BLUE", Color("#fff4c2"))
+		Art.text_c(self, vw / 2.0, vh - 70, "J PASS/SWAP   K SHOOT/SLIDE   L THRU/TACKLE", Color("#fff4c2"))
+		Art.text_c(self, vw / 2.0, vh - 60, "HOLD SPACE SPRINT   FULL SPARK: HOLD K   U ITEM", Color("#fff4c2"))
 
+	if phase == Phase.REPLAY:
+		draw_rect(Rect2(0, 13, vw, 3), Color(0, 0, 0, 0.6))
+		if int(time_s * 2.5) % 2 == 0:
+			draw_circle(Vector2(10, 33), 3.0, Color("#ff3b3b"))
+		Art.text(self, Vector2(16, 29), "REPLAY", Color.WHITE)
+	if phase == Phase.REPLAY and cut_t > 0.0:
+		# Cut to a REPLAY card that wipes off to the right.
+		var p := 1.0 - cut_t / CUT_LEN
+		var x := floorf(vw * maxf(0.0, (p - 0.45) / 0.55) ** 2)
+		draw_rect(Rect2(x, 0, vw, vh), Color("#14101f"))
+		draw_rect(Rect2(x, 0, 3, vh), Color.WHITE)
+		var kit: Color = teams[cel_team]["kit"][0]
+		draw_rect(Rect2(x, vh / 2.0 - 22.0, vw, 44), kit.darkened(0.35))
+		Art.text_c(self, x + vw / 2.0, vh / 2.0 - 12.0, "REPLAY", Color.WHITE, 3)
+	if cutscene():
+		var hint := "TAP TO SKIP" if touch_hints else "PRESS J TO SKIP"
+		Art.text_c(self, vw / 2.0, vh - 58.0, hint, Color(1, 1, 1, 0.75))
 	if flash > 0.0:
 		draw_rect(Rect2(0, 0, vw, vh), Color(1, 1, 1, clampf(flash, 0.0, 0.5)))
 
@@ -1587,6 +1987,30 @@ func _draw_hud() -> void:
 		for i in 2:
 			var c := Color("#ffe14d") if pause_row == i else Color("#a8a4b8")
 			Art.text_c(self, vw / 2.0, vh / 2.0 - 1.0 + i * 16, ("> " + opts[i] + " <") if pause_row == i else opts[i], c)
+
+
+func _draw_cine_hud() -> void:
+	var td: Dictionary = teams[cel_team]
+	var kit: Array = td["kit"]
+	var bar := floorf(32.0 * clampf(cel_time * 5.0, 0.0, 1.0))
+	draw_rect(Rect2(0, 0, vw, bar), Color.BLACK)
+	draw_rect(Rect2(0, vh - bar, vw, bar), Color.BLACK)
+	if bar >= 32.0:
+		# Name card: team and score up top, the celebration's name below.
+		draw_rect(Rect2(8, 12, 8, 8), kit[0])
+		draw_rect(Rect2(10, 14, 4, 4), kit[1])
+		Art.text(self, Vector2(20, 13), td["name"], Color.WHITE)
+		var sc := "%d - %d" % [score[0], score[1]]
+		Art.text(self, Vector2(vw - 8 - Art.text_width(sc), 13), sc, Color("#ffe14d"))
+		var reveal := clampf((cel_time - 0.35) * 3.0, 0.0, 1.0)
+		if reveal > 0.0:
+			var name := String(cel[0])
+			draw_rect(Rect2(0, vh - 31, floorf(vw * reveal), 2), kit[0])
+			Art.text_c(self, vw / 2.0, vh - 24, name, Color(1, 1, 1, reveal), 2)
+		var hint := "TAP TO SKIP" if touch_hints else "J TO SKIP"
+		Art.text(self, Vector2(vw - 6 - Art.text_width(hint), vh - 9), hint, Color(1, 1, 1, 0.45))
+	if flash > 0.0:
+		draw_rect(Rect2(0, 0, vw, vh), Color(1, 1, 1, clampf(flash, 0.0, 0.5)))
 
 
 func _draw_meter(team: int, x: float) -> void:
@@ -1612,18 +2036,31 @@ func _draw_meter(team: int, x: float) -> void:
 
 
 func _draw_minimap() -> void:
-	var mw := 76.0
-	var mh := 40.0
+	var mw := 80.0
+	var mh := 42.0
 	var at := Vector2(floorf(vw / 2.0 - mw / 2.0), vh - mh - 3.0)
-	draw_rect(Rect2(at - Vector2.ONE, Vector2(mw + 2.0, mh + 2.0)), Color(0.05, 0.04, 0.09, 0.85))
-	draw_rect(Rect2(at, Vector2(mw, mh)), Color(0.2, 0.42, 0.26, 0.75))
-	draw_rect(Rect2(at + Vector2(mw / 2.0, 0), Vector2(1, mh)), Color(1, 1, 1, 0.4))
-	var scale := Vector2(mw / Data.W, mh / Data.H)
+	var sc := Vector2(mw / Data.W, mh / Data.H)
+	var line := Color(1, 1, 1, 0.6)
+	draw_rect(Rect2(at - Vector2(5, 2), Vector2(mw + 10.0, mh + 4.0)), Color(0.05, 0.04, 0.09, 0.85))
+	draw_rect(Rect2(at, Vector2(mw, mh)), Color(0.2, 0.45, 0.26, 0.9))
+	# Touchline, halfway line, centre circle, penalty boxes, six-yard boxes and goals.
+	draw_rect(Rect2(at, Vector2(mw, mh)), line, false, 1.0)
+	draw_line(at + Vector2(mw / 2.0, 0), at + Vector2(mw / 2.0, mh), line, 1.0)
+	draw_arc(at + Vector2(mw, mh) / 2.0, 56.0 * sc.y, 0.0, TAU, 20, line, 1.0)
+	for side in 2:
+		var bx := 0.0 if side == 0 else Data.W - 104.0
+		draw_rect(Rect2(at + Vector2(bx, Data.H / 2.0 - 104.0) * sc, Vector2(104.0, 208.0) * sc), line, false, 1.0)
+		var sx := 0.0 if side == 0 else Data.W - 40.0
+		draw_rect(Rect2(at + Vector2(sx, Data.H / 2.0 - 68.0) * sc, Vector2(40.0, 136.0) * sc), line, false, 1.0)
+		var gx := at.x - 3.0 if side == 0 else at.x + mw
+		draw_rect(Rect2(gx, at.y + (Data.H / 2.0 - Data.MOUTH) * sc.y, 3.0, Data.MOUTH * 2.0 * sc.y), Color(1, 1, 1, 0.85))
+	var red := Color("#ff4a3d")
+	var blue := Color("#3d8bff")
 	for p: Player in players:
-		var kit: Array = team_players[p.team][0].kit
-		var c: Color = kit[0]
-		var sz := Vector2(2, 2)
+		var pt := (at + p.pos * sc).floor()
 		if active[p.team] == p and humans[p.team].size() > 0:
-			draw_rect(Rect2((at + p.pos * scale).floor() - Vector2.ONE, Vector2(4, 4)), Color.WHITE)
-		draw_rect(Rect2((at + p.pos * scale).floor(), sz), c)
-	draw_rect(Rect2((at + ball.pos * scale).floor(), Vector2(2, 2)), Color("#ffffff"))
+			draw_rect(Rect2(pt - Vector2.ONE, Vector2(4, 4)), Color.WHITE)
+		draw_rect(Rect2(pt, Vector2(2, 2)), red if p.team == 0 else blue)
+	var bp := (at + ball.pos * sc).floor()
+	draw_rect(Rect2(bp - Vector2.ONE, Vector2(4, 4)), Color("#1a1423"))
+	draw_rect(Rect2(bp, Vector2(2, 2)), Color.WHITE)

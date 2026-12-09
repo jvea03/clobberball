@@ -176,6 +176,42 @@ static func _head(img: Image, species: String, f: String) -> void:
 					_p(img, 5, 7, 6, 1, sd)
 				else:
 					_p(img, 5, 4, 6, 3, sd)
+		"cheese":
+			var y := Color("#f5c542")
+			var yl := Color("#ffe27a")
+			var hole := Color("#c9932a")
+			var rind := Color("#e0a830")
+			if f == "side":
+				# Wedge seen from the side: tall at the back, sloping to the nose.
+				_p(img, 3, 1, 4, 8, y)
+				_p(img, 7, 2, 3, 7, y)
+				_p(img, 10, 4, 3, 5, y)
+				_p(img, 13, 6, 1, 3, y)
+				_p(img, 3, 1, 4, 1, yl)
+				_p(img, 3, 8, 11, 1, rind)
+				_p(img, 4, 3, 2, 2, hole)
+				_p(img, 7, 6, 1, 1, hole)
+				_p(img, 10, 5, 1, 2, k)
+				_p(img, 11, 7, 2, 1, k)
+			else:
+				# Wedge seen head-on: a block whose top slopes up to one corner.
+				_p(img, 3, 3, 10, 6, y)
+				_p(img, 6, 2, 7, 1, y)
+				_p(img, 9, 1, 4, 1, y)
+				_p(img, 11, 0, 2, 1, yl)
+				_p(img, 3, 8, 10, 1, rind)
+				_p(img, 11, 3, 1, 1, hole)
+				_p(img, 4, 7, 1, 1, hole)
+				if f == "front":
+					_p(img, 5, 4, 2, 2, w)
+					_p(img, 9, 4, 2, 2, w)
+					_p(img, 6, 5, 1, 1, k)
+					_p(img, 10, 5, 1, 1, k)
+					_p(img, 7, 7, 2, 1, k)
+				else:
+					_p(img, 5, 4, 2, 2, hole)
+					_p(img, 9, 6, 2, 1, hole)
+					_p(img, 7, 3, 1, 1, hole)
 		"mole":
 			var b := Color("#7a5236")
 			var lt := Color("#c79a73")
@@ -208,6 +244,7 @@ static func _skin(species: String) -> Color:
 		"frog": return Color("#5ec25a")
 		"fox": return Color("#ec7f2f")
 		"bot": return Color("#b7bfcc")
+		"cheese": return Color("#f5c542")
 	return Color("#7a5236")
 
 
@@ -276,6 +313,47 @@ static func _body(img: Image, species: String, kit: Array, role: int, f: String,
 		_p(img, 6, 9, 1, 3, Color("#ffe14d"))
 
 
+## Side-on slide tackle facing right. Frame 0 is dropping down (also used for
+## getting back up), frame 1 is flat out with the front boot leading.
+static func _slide(img: Image, species: String, kit: Array, role: int, frame: int) -> void:
+	var k1: Color = kit[0]
+	var k2: Color = kit[1]
+	var skin := _skin(species)
+	var glove := Color("#f4f4f4") if role == Player.Role.KEEPER else skin
+	var sock := Color("#f2f0e6")
+	var boot := Color("#2a2233")
+	var head := Image.create_empty(SPR, SPR, false, Image.FORMAT_RGBA8)
+	_head(head, species, "side")
+	if frame == 0:
+		# Leaning back, front leg kicking out, back knee bending.
+		_p(img, 3, 11, 6, 4, k1)
+		_p(img, 3, 13, 6, 1, k2)
+		_p(img, 8, 13, 3, 3, k2)
+		_p(img, 10, 14, 2, 2, sock)
+		_p(img, 12, 15, 2, 2, sock)
+		_p(img, 14, 15, 2, 3, boot)
+		_p(img, 6, 15, 2, 3, sock)
+		_p(img, 5, 18, 3, 2, boot)
+		_p(img, 2, 13, 2, 3, k1)
+		_p(img, 1, 16, 2, 2, glove)
+		_p(img, 8, 10, 2, 2, glove)
+		img.blend_rect(head, Rect2i(0, 0, SPR, 13), Vector2i(-2, 3))
+	else:
+		# Flat out: body low and back, front leg straight along the turf.
+		_p(img, 1, 14, 7, 4, k1)
+		_p(img, 1, 16, 7, 1, k2)
+		_p(img, 8, 15, 3, 3, k2)
+		_p(img, 11, 16, 4, 2, sock)
+		_p(img, 15, 15, 2, 3, boot)
+		_p(img, 7, 18, 4, 1, sock)
+		_p(img, 5, 18, 2, 2, boot)
+		_p(img, 0, 18, 2, 2, glove)
+		_p(img, 6, 12, 2, 2, glove)
+		img.blend_rect(head, Rect2i(0, 0, SPR, 13), Vector2i(-4, 7))
+	if role == Player.Role.CAPTAIN:
+		_p(img, 4, 12 if frame == 0 else 15, 1, 2, Color("#ffe14d"))
+
+
 static func _outline(src: Image) -> Image:
 	var out := src.duplicate() as Image
 	var w := src.get_width()
@@ -303,16 +381,19 @@ static func player(species: String, kit: Array, kit_key: String, role: int, faci
 	var img := Image.create_empty(SPR, SPR, false, Image.FORMAT_RGBA8)
 	var f := "side" if facing == "right" or facing == "left" else facing
 	var base_pose := pose
-	if pose == "slide":
+	if pose == "dive":
 		f = "side"
 		base_pose = "kick"
 	elif pose == "down":
 		f = "side"
 		base_pose = "idle"
-	_body(img, species, kit, role, f, base_pose)
-	_head(img, species, f)
-	if pose == "slide" or pose == "down":
-		img.rotate_90(COUNTERCLOCKWISE if pose == "slide" else CLOCKWISE)
+	if pose.begins_with("slide"):
+		_slide(img, species, kit, role, pose.right(1).to_int())
+	else:
+		_body(img, species, kit, role, f, base_pose)
+		_head(img, species, f)
+	if pose == "dive" or pose == "down":
+		img.rotate_90(COUNTERCLOCKWISE if pose == "dive" else CLOCKWISE)
 		var shifted := Image.create_empty(SPR, SPR, false, Image.FORMAT_RGBA8)
 		shifted.blit_rect(img, Rect2i(0, 0, SPR, SPR - 7), Vector2i(0, 7))
 		img = shifted
@@ -367,6 +448,26 @@ static func shadow(wide := 12) -> ImageTexture:
 			var dy := (y + 0.5 - h / 2.0) / (h / 2.0)
 			if dx * dx + dy * dy <= 1.0:
 				img.set_pixel(x, y, c)
+	var tex := ImageTexture.create_from_image(img)
+	_cache[key] = tex
+	return tex
+
+
+## Flat ring drawn on the turf under the controlled player.
+static func ring(col: Color) -> ImageTexture:
+	var key := "ring" + col.to_html()
+	if _cache.has(key):
+		return _cache[key]
+	var w := 20
+	var h := 8
+	var img := Image.create_empty(w, h, false, Image.FORMAT_RGBA8)
+	for y in h:
+		for x in w:
+			var dx := (x + 0.5 - w / 2.0) / (w / 2.0)
+			var dy := (y + 0.5 - h / 2.0) / (h / 2.0)
+			var d := dx * dx + dy * dy
+			if d <= 1.0 and d >= 0.42:
+				img.set_pixel(x, y, col)
 	var tex := ImageTexture.create_from_image(img)
 	_cache[key] = tex
 	return tex
