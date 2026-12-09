@@ -35,7 +35,7 @@ var item := [Data.Item.NONE, Data.Item.NONE]
 var item_think := [1.0, 1.0]
 var soda := [0.0, 0.0]
 var stats := {"shots": [0, 0], "saves": [0, 0], "tackles": [0, 0], "bonks": [0, 0],
-	"comets": [0, 0], "passes": [0, 0], "items": [0, 0], "possession": [0.0, 0.0], "perfects": [0, 0]}
+	"comets": [0, 0], "passes": [0, 0], "items": [0, 0], "possession": [0.0, 0.0], "perfects": [0, 0], "one_timers": [0, 0]}
 
 var phase := Phase.READY
 var ptimer := 2.0
@@ -215,6 +215,7 @@ func _kickoff(team: int) -> void:
 		p.pose_override = ""
 		p.face_override = ""
 		p.alpha = 1.0
+		p.one_touch = ""
 		p.vel = Vector2.ZERO
 		p.z = 0.0
 		p.vz = 0.0
@@ -438,10 +439,12 @@ func _read_human(team: int, dt: float) -> void:
 	if p.i_move.length() > 0.85:
 		p.i_move = p.i_move.normalized()
 	# An idle receiver steps toward an incoming pass.
+	p.auto_move = false
 	if p.i_move == Vector2.ZERO and ball.holder == null and ball.pass_target == p:
 		var to_ball := ball.pos + ball.vel * 0.15 - p.pos
 		if to_ball.length() > 4.0:
 			p.i_move = to_ball.normalized()
+			p.auto_move = true
 	p.i_shoot = _pressed(team, "shoot")
 	p.e_shoot = _edge(team, "shoot")
 	p.e_pass = _edge(team, "pass")
@@ -604,6 +607,10 @@ func _update_player(p: Player, dt: float) -> void:
 	_move_player(p, dt)
 
 
+func incoming_pass(p: Player) -> bool:
+	return ball.holder == null and ball.pass_target == p and ball.pass_from != null and ball.pass_from.team == p.team and not ball.comet
+
+
 func _actions(p: Player, dt: float) -> void:
 	if p.role == Player.Role.KEEPER:
 		return
@@ -634,6 +641,14 @@ func _actions(p: Player, dt: float) -> void:
 	else:
 		p.charging = false
 		p.charge = 0.0
+		if incoming_pass(p):
+			# A pass is on its way: the buttons line up a first-time strike instead.
+			var want := "SHOT" if p.e_shoot else ("PASS" if p.e_pass else ("THRU" if p.e_lob else ""))
+			if want != "" and want != p.one_touch:
+				p.one_touch = want
+				Sfx.play("blip", -4.0)
+			return
+		p.one_touch = ""
 		if p.e_shoot and p.cool_slide <= 0.0:
 			p.state = Player.State.SLIDE
 			p.st = 0.42
@@ -893,7 +908,8 @@ func _through(p: Player) -> void:
 	Sfx.play("kick", -2.0)
 
 
-func _shoot(p: Player) -> void:
+## style: "STRAIGHT", "CURVE" or "TRIVELA"; empty picks one at random.
+func _shoot(p: Player, style := "") -> void:
 	var c := p.charge
 	p.charging = false
 	p.charge = 0.0
@@ -934,6 +950,13 @@ func _shoot(p: Player) -> void:
 		return
 
 	var spd := lerpf(190.0, 365.0, c) * p.power
+	if style == "":
+		style = pick_shot_style()
+	ball.shot_style = style
+	if style == "STRAIGHT":
+		spd *= 1.06
+	else:
+		dir = _bend_shot(p, target, dir, spd, style)
 	if perfect:
 		spd *= 1.1
 		add_meter(p.team, 12.0)
@@ -947,6 +970,37 @@ func _shoot(p: Player) -> void:
 	ball.shot_kind = 3 if perfect else (2 if c >= 0.4 else 1)
 	Sfx.play("shot" if c >= 0.4 else "kick")
 	shake = maxf(shake, 1.0 + c)
+	if style != "STRAIGHT":
+		float_text(p.pos + Vector2(0, -10 if perfect else 0), style + "!", _style_col(style))
+
+
+func pick_shot_style() -> String:
+	var r := randf()
+	if r < 0.4:
+		return "STRAIGHT"
+	return "CURVE" if r < 0.75 else "TRIVELA"
+
+
+func _style_col(style: String) -> Color:
+	return Color("#b8ff7a") if style == "CURVE" else Color("#ff9df0")
+
+
+## Sets the ball spinning and returns the launch direction. The ball travels a circular
+## arc whose chord points at the target, so it still arrives roughly where it was aimed.
+## A CURVE starts outside the target and curls in toward the middle of the goal; a
+## TRIVELA (outside of the boot) starts inside and swerves out, bending harder.
+func _bend_shot(p: Player, target: Vector2, dir: Vector2, spd: float, style: String) -> Vector2:
+	var flight := clampf(p.pos.distance_to(target) / spd, 0.15, 1.4)
+	var perp := dir.rotated(PI / 2.0)
+	var inward := perp.dot(Vector2(target.x, Data.H / 2.0) - target)
+	var s := signf(inward) if absf(inward) > 4.0 else (1.0 if randf() < 0.5 else -1.0)
+	var arc := 0.55
+	if style == "TRIVELA":
+		s = -s
+		arc = 0.75
+	ball.bend = s * arc / flight
+	ball.bend_t = flight * 1.1
+	return dir.rotated(-ball.bend * flight / 2.0)
 
 
 func _launch_comet(p: Player, dir: Vector2) -> void:
@@ -1024,6 +1078,17 @@ func _update_ball(dt: float) -> void:
 	if b.comet:
 		_update_comet(dt)
 		return
+
+	if b.bend_t > 0.0 and not b.in_net:
+		b.bend_t -= dt
+		if b.shot_kind == 0 or b.holder != null:
+			b.bend_t = 0.0
+		else:
+			b.vel = b.vel.rotated(b.bend * dt)
+			if randf() < 0.6:
+				var tc := _style_col(b.shot_style)
+				fx.append({"pos": b.pos + Vector2(0, -b.z - 3.0), "vel": -b.vel * 0.05, "life": 0.25,
+					"max": 0.25, "col": Color(tc, 0.8), "size": 1})
 
 	if b.in_net:
 		b.vel *= exp(-6.0 * dt)
@@ -1404,7 +1469,8 @@ func _update_keepers() -> void:
 		var range_bonus := clampf((dist - 140.0) / 260.0, -0.15, 1.0) * (0.18 if b.shot_kind == 4 else 0.38)
 		# Every save tires the keeper a little, so scoring gets slightly easier as the match goes on.
 		var fatigue := minf(0.3, float(stats["saves"][k.team]) * 0.035)
-		chance = clampf(chance * float(skill[k.team]["keeper"]) + range_bonus - fatigue, 0.0, 0.97)
+		var caught_out := 0.1 if b.one_timer else 0.0
+		chance = clampf(chance * float(skill[k.team]["keeper"]) + range_bonus - fatigue - caught_out, 0.0, 0.97)
 		if randf() > chance:
 			b.beaten.append(k)
 			continue
@@ -1505,6 +1571,50 @@ func _update_capture() -> void:
 	best.pass_after = randf_range(0.9, 2.6)
 	best.think = randf_range(0.05, 0.2)
 	Sfx.play("kick", -8.0)
+	if not was_pass:
+		best.one_touch = ""
+		return
+	if not best.is_human and best.one_touch == "":
+		# CPU one-timers: more likely within shooting range and on harder levels.
+		var sk: Dictionary = skill[best.team]
+		var gd := best.pos.distance_to(Vector2(enemy_goal_x(best.team), Data.H / 2.0))
+		if gd < float(sk["range"]) and randf() < 0.2 + 0.35 * float(sk["perfect"]):
+			best.one_touch = "SHOT"
+			best.i_move = Vector2(0.0, randf_range(-1.0, 1.0))
+		elif gd > 200.0 and randf() < 0.1:
+			best.one_touch = "PASS"
+	if best.one_touch != "":
+		_one_touch(best)
+
+
+## First-time strike off an incoming pass. One-timer shots are quicker and the keeper
+## isn't set for them.
+func _one_touch(p: Player) -> void:
+	var kind := p.one_touch
+	p.one_touch = ""
+	if p.i_move.length() < 0.1 or (p.is_human and p.auto_move):
+		p.i_move = Vector2.ZERO
+		p.facing = Vector2(attack_dir(p.team), 0.0)
+	var label := Vector2(0.0, -22.0)
+	match kind:
+		"SHOT":
+			p.charge = 0.7
+			_shoot(p)
+			if ball.holder == null and not ball.comet:
+				ball.one_timer = true
+				ball.vel *= 1.1
+				stats["one_timers"][p.team] += 1
+				float_text(p.pos + label, "ONE-TIMER!", Color("#ffe14d"))
+				burst(ball.pos, 8, Color("#ffe14d"), 90.0, 0.3)
+		"PASS", "THRU":
+			if kind == "PASS":
+				_pass(p, false)
+			else:
+				_through(p)
+			if ball.holder == null:
+				ball.vel *= 1.08
+				add_meter(p.team, 2.0)
+				float_text(p.pos + label, "ONE-TOUCH!", Color("#9df06a"))
 
 
 # ---------------------------------------------------------------- items
@@ -1818,6 +1928,13 @@ func _draw_world() -> void:
 		if pl.charging and ball.holder == pl:
 			_draw_charge(pl)
 	_draw_cursors()
+	for p: Player in players:
+		if p.one_touch != "" and p.is_human and incoming_pass(p):
+			var c := Color("#ffe14d") if int(time_s * 8.0) % 2 == 0 else Color.WHITE
+			var s := "1-TOUCH " + p.one_touch
+			var half := Art.text_width(s) / 2.0 + 3.0
+			var x := clampf(p.pos.x, cam.x - vw / 2.0 + half, cam.x + vw / 2.0 - half)
+			Art.text_c(self, x, floorf(p.pos.y - 34.0 - p.z), s, c)
 	for t: Dictionary in floaters:
 		var col: Color = t["col"]
 		col.a = clampf(float(t["t"]) * 2.5, 0.0, 1.0)

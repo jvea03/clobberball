@@ -16,6 +16,8 @@ func _init() -> void:
 	_test_keeper_range()
 	_test_keeper_play()
 	_test_goal_cutscene()
+	_test_shot_styles()
+	_test_one_touch()
 	print("RESULT: %s (%d failures)" % ["PASS" if failures == 0 else "FAIL", failures])
 	quit(1 if failures > 0 else 0)
 
@@ -208,6 +210,114 @@ func _test_goal_cutscene() -> void:
 		per_team += (t["celebrations"] as Array).size()
 	_check(per_team == 25, "five celebrations for each of the five teams")
 	_check(names.size() >= 15, "celebrations are picked at random (%d different seen)" % names.size())
+
+
+func _test_shot_styles() -> void:
+	print("--- shot styles ---")
+	seed(8)
+	var g := _new_game({"team0": 1, "team1": 2, "humans": [["p1_"], []], "difficulty": 1, "minutes": 3})
+	var counts := {"STRAIGHT": 0, "CURVE": 0, "TRIVELA": 0}
+	for i in 400:
+		counts[g.pick_shot_style()] += 1
+	_check(counts["STRAIGHT"] > 100 and counts["CURVE"] > 80 and counts["TRIVELA"] > 60,
+		"normal shots are a random mix %s" % str(counts))
+	var bends := {}
+	for style: String in ["STRAIGHT", "CURVE", "TRIVELA"]:
+		g._kickoff(0)
+		_run_to_play(g)
+		var att: Player = g.team_players[0][0]
+		for q: Player in g.players:
+			if q != att:
+				q.state = Player.State.STUN
+				q.st = 999.0
+				q.pos.y = 20.0
+		att.state = Player.State.RUN
+		att.pos = Vector2(Data.W - 190.0, Data.H / 2.0 + 60.0)
+		att.i_move = Vector2(0, -1)   # aim at the top post
+		att.charge = 0.85
+		g.ball.holder = att
+		g._shoot(att, style)
+		var start := g.ball.pos
+		var path: Array[Vector2] = []
+		var most := 0.0
+		var cross_y := -1.0
+		for t in 90:
+			g.step(1.0 / 60.0)
+			if cross_y < 0.0:
+				path.append(g.ball.pos)
+			if cross_y < 0.0 and g.ball.pos.x >= Data.W - 1.0:
+				cross_y = g.ball.pos.y
+			if g.phase != Game.Phase.PLAY:
+				break
+		# Furthest the ball strayed from the straight line between strike and goal line.
+		var line := (path[path.size() - 1] - start).normalized()
+		for pt: Vector2 in path:
+			var off := (pt - start).cross(line)
+			if absf(off) > absf(most):
+				most = off
+		bends[style] = most
+		var on_target := absf(cross_y - Data.H / 2.0) < Data.MOUTH + 12.0
+		_check(on_target, "%s shot still reaches the goal (crossed at y %.0f, bent %.0f px)" % [style, cross_y, most])
+	_check(absf(bends["STRAIGHT"]) < 4.0, "straight shots fly straight")
+	_check(absf(bends["CURVE"]) > 8.0 and absf(bends["TRIVELA"]) > 8.0, "curves and trivelas bend")
+	_check(signf(bends["CURVE"]) != signf(bends["TRIVELA"]), "a trivela bends the opposite way to a curve")
+	g.free()
+
+
+func _test_one_touch() -> void:
+	print("--- one-time passes and shots ---")
+	seed(12)
+	for kind: String in ["SHOT", "PASS", "THRU"]:
+		var g := _new_game({"team0": 1, "team1": 2, "humans": [["p1_"], []], "difficulty": 1, "minutes": 3})
+		g._kickoff(0)
+		_run_to_play(g)
+		var a: Player = g.team_players[0][1]
+		var r: Player = g.team_players[0][0]
+		for q: Player in g.team_players[1]:
+			q.state = Player.State.STUN
+			q.st = 999.0
+			q.pos.y = 15.0
+		a.pos = Vector2(Data.W - 330.0, Data.H / 2.0 + 70.0)
+		r.pos = Vector2(Data.W - 190.0, Data.H / 2.0 - 10.0)
+		a.state = Player.State.RUN
+		r.state = Player.State.RUN
+		g.ball.holder = a
+		g._set_active(0, a)
+		a.facing = (r.pos - a.pos).normalized()
+		g._pass(a, false)
+		var receiver: Player = g.ball.pass_target
+		_ticks(g, 4)
+		_check(g.active[0] == receiver, "%s: control jumps to the receiver" % kind)
+		var action := {"SHOT": "p1_shoot", "PASS": "p1_pass", "THRU": "p1_lob"}[kind] as String
+		_hold(action, 3, g)
+		var queued := receiver.one_touch
+		var slid := receiver.state == Player.State.SLIDE or receiver.state == Player.State.CHECK
+		_check(queued == kind and not slid, "%s: pressing it on an incoming pass lines up a first-time %s (not a tackle)" % [kind, kind.to_lower()])
+		var held_ever := false
+		var struck := false
+		for t in 120:
+			g.step(1.0 / 60.0)
+			if g.ball.holder == receiver:
+				held_ever = true
+			if g.ball.last_touch == receiver and g.ball.holder == null:
+				struck = true
+				break
+		if kind == "SHOT":
+			_check(struck and not held_ever and g.ball.one_timer and g.ball.vel.x > 0.0, "one-timer shot goes straight at goal without stopping the ball")
+		else:
+			var m: Player = g.ball.pass_target
+			_check(struck and not held_ever and m != null and m != receiver and g.ball.pass_from == receiver, "one-touch %s goes straight on to a teammate" % kind.to_lower())
+		g.free()
+	# The CPU uses them too.
+	var total := 0
+	for i in 3:
+		var cg := _new_game({"team0": i, "team1": i + 1, "difficulty": 2, "minutes": 3})
+		cg._kickoff(0)
+		for t in 60 * 90:
+			cg.step(1.0 / 60.0)
+		total += int(cg.stats["one_timers"][0]) + int(cg.stats["one_timers"][1])
+		cg.free()
+	_check(total > 0, "the CPU hits one-timers too (%d in 3 halves of play)" % total)
 
 
 func _run_to_play(g: Game) -> void:

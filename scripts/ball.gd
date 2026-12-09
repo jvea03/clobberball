@@ -30,6 +30,13 @@ var comet_t := 0.0
 var hidden := false
 var stuck_checked: Array[Player] = []
 
+# Normal shots come off the boot as STRAIGHT, CURVE or TRIVELA. A bending shot turns
+# at `bend` radians per second for `bend_t` seconds.
+var shot_style := ""
+var one_timer := false     # struck first time off a pass: the keeper isn't set
+var bend := 0.0
+var bend_t := 0.0
+
 
 func clear_shot() -> void:
 	shot_kind = 0
@@ -38,6 +45,10 @@ func clear_shot() -> void:
 	stuck_checked.clear()
 	comet = false
 	hidden = false
+	shot_style = ""
+	one_timer = false
+	bend = 0.0
+	bend_t = 0.0
 
 
 func speed() -> float:

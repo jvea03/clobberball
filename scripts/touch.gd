@@ -177,7 +177,7 @@ func _draw() -> void:
 		Art.text_c(self, home.x, home.y - 4.0, "MOVE", Color(1, 1, 1, 0.45))
 	# Buttons
 	var p: Player = g.active[0]
-	var has_ball: bool = g.ball.holder == p
+	var has_ball: bool = g.ball.holder == p or g.incoming_pass(p)
 	var held := {}
 	for id: String in _touches.values():
 		held[id] = true

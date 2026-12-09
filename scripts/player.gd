@@ -53,6 +53,8 @@ var i_shoot := false
 var e_shoot := false
 var e_pass := false
 var e_lob := false
+var auto_move := false   # i_move was set by the receive helper, not the stick
+var one_touch := ""   # "SHOT", "PASS" or "THRU": struck first time when the incoming pass arrives
 var e_item := false
 var e_dash := false
 
