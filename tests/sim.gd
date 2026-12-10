@@ -389,6 +389,8 @@ func _test_backyard_kids() -> void:
 	g._goal_scored(0)
 	_check(g.banner == "LINAEA SCORES!", "a goal by Linaea is called \"LINAEA SCORES!\" (%s)" % g.banner)
 	_check(g.cel_by == "LINAEA", "the cutscene credits Linaea")
+	Celebration.stage(g)
+	_check(g.cel_crew.has(squad[4]) and g.cel_crew.size() == 5, "Big Baby joins the Kids' celebration")
 	g._kickoff(0)
 	_run_to_play(g)
 	g.ball.last_touch = squad[4]

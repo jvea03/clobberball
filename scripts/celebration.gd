@@ -35,6 +35,10 @@ static func stage(g: Game) -> void:
 	for p: Player in g.team_players[team]:
 		if p != scorer and p.role != Player.Role.KEEPER:
 			g.cel_crew.append(p)
+	# Big Baby waddles up from goal to join the Backyard Kids (always last in the crew).
+	for p: Player in g.team_players[team]:
+		if p.style == "baby":
+			g.cel_crew.append(p)
 	for p: Player in g.cel_crew:
 		p.state = Player.State.RUN
 		p.st = 0.0
@@ -55,11 +59,25 @@ static func stage(g: Game) -> void:
 
 
 static func _conga(a: Vector2, t: float) -> Vector2:
-	return a + Vector2(t * 40.0 - 50.0, sin(t * 4.0) * 16.0)
+	var at := a + Vector2(t * 40.0 - 50.0, sin(t * 4.0) * 16.0)
+	at.x = clampf(at.x, 10.0, Data.W - 10.0)   # a long line stays on the pitch
+	return at
+
+
+## True when the crew's last member is Big Baby, who gets a spot of his own.
+static func _has_baby(g: Game) -> bool:
+	return not g.cel_crew.is_empty() and g.cel_crew[g.cel_crew.size() - 1].style == "baby"
 
 
 static func _slot(g: Game, j: int, n: int, motion: String) -> Vector2:
 	var a := g.cel_anchor
+	if _has_baby(g) and motion != "conga" and motion != "pile":
+		if j == n - 1:
+			match motion:
+				"orbit": return a
+				"lift": return a + Vector2(46.0 if a.x < Data.W / 2.0 else -46.0, -4.0)
+			return a + Vector2(0.0, -20.0)
+		n -= 1   # the kids share the usual spots without him
 	match motion:
 		"orbit", "dig", "lift":
 			if motion == "lift" and j == 0:
@@ -122,6 +140,16 @@ static func _motion(g: Game, p: Player, j: int, n: int, t2: float, motion: Strin
 	p.pose_override = "cheer"
 	p.pos = target
 	p.z = 0.0
+	if p.style == "baby" and motion != "conga" and motion != "pile":
+		# Big Baby bounces and claps in the middle of it all.
+		var was := p.z
+		p.z = absf(sin(t2 * 4.5)) * 7.0
+		p.pose_override = "cheer" if int(t2 * 4.5 / PI) % 2 == 0 else "idle"
+		if p.z < 1.0 and was >= 0.0 and randf() < 0.15:
+			g.burst(p.pos, 3, Color("#e6e0c8"), 30.0, 0.3)
+		return
+	if _has_baby(g) and p.style != "baby":
+		n -= 1
 	match motion:
 		"wave":
 			p.z = maxf(0.0, sin(t2 * 8.0 - j * 1.1)) * 14.0
@@ -160,8 +188,14 @@ static func _motion(g: Game, p: Player, j: int, n: int, t2: float, motion: Strin
 			p.pose_override = "down"
 			p.face_override = "right" if j % 2 == 0 else "left"
 			if j > 0:
-				var land := clampf((t2 - j * 0.12) * 4.0, 0.0, 1.0)
-				p.z = (2.0 + j * 5.0) * land + sin(land * PI) * 14.0
+				var delay := j * 0.12 + (0.35 if p.style == "baby" else 0.0)
+				var land := clampf((t2 - delay) * 4.0, 0.0, 1.0)
+				p.z = (2.0 + j * 5.0) * land + sin(land * PI) * (30.0 if p.style == "baby" else 14.0)
+				if p.style == "baby" and land >= 1.0 and clampf((t2 - dt - delay) * 4.0, 0.0, 1.0) < 1.0:
+					g.shake = maxf(g.shake, 5.0)
+					g.burst(p.pos, 18, Color("#e6e0c8"), 120.0, 0.45)
+					g.float_text(p.pos + Vector2(0.0, -40.0 - p.z), "BOOF!", Color("#ffe14d"))
+					Sfx.play("boom", -6.0)
 		"tower":
 			p.pos = target + Vector2(sin(t2 * 3.0 + j) * 1.5 * j, 0.0)
 			p.z = j * 13.0
@@ -516,7 +550,7 @@ static func draw_front(g: Game) -> void:
 					_crown(g, _head(star))
 			"shades":
 				for p: Player in crew:
-					if _shows_head(p) and p.face_override == "front":
+					if _shows_head(p) and p.face_override == "front" and p.style != "baby":
 						var y := p.pos.y - 15.0 - p.z
 						g.draw_rect(Rect2(p.pos.x - 5.0, y, 4, 2), Color("#111018"))
 						g.draw_rect(Rect2(p.pos.x + 1.0, y, 4, 2), Color("#111018"))
