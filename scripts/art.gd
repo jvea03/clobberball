@@ -58,6 +58,17 @@ static func text_width(s: String, scale := 1) -> int:
 	return maxi(0, s.length() * 6 - 1) * scale
 
 
+## A bevelled UI panel: dark fill, outline, a lit top edge and an optional accent stripe.
+static func panel(ci: CanvasItem, r: Rect2, accent := Color(0, 0, 0, 0), alpha := 0.9) -> void:
+	r = Rect2(r.position.floor(), r.size.floor())
+	ci.draw_rect(r.grow(1.0), Color(OUTLINE, alpha))
+	ci.draw_rect(r, Color(0.13, 0.11, 0.2, alpha))
+	ci.draw_rect(Rect2(r.position, Vector2(r.size.x, 1)), Color(1, 1, 1, 0.16 * alpha))
+	ci.draw_rect(Rect2(r.position + Vector2(0, r.size.y - 1), Vector2(r.size.x, 1)), Color(0, 0, 0, 0.35 * alpha))
+	if accent.a > 0.0:
+		ci.draw_rect(Rect2(r.position, Vector2(r.size.x, 2)), accent)
+
+
 static func text(ci: CanvasItem, pos: Vector2, s: String, col := Color.WHITE, scale := 1, shadow := true) -> void:
 	_ensure_font()
 	if shadow:
@@ -212,6 +223,139 @@ static func _head(img: Image, species: String, f: String) -> void:
 					_p(img, 5, 4, 2, 2, hole)
 					_p(img, 9, 6, 2, 1, hole)
 					_p(img, 7, 3, 1, 1, hole)
+		"girl":
+			var sk := _skin(species)
+			var hr := Color("#6b3a1f")
+			var hl := Color("#8a5230")
+			var band := Color("#ff5fd2")
+			if f == "side":
+				_p(img, 4, 2, 9, 7, sk)
+				_p(img, 4, 1, 8, 3, hr)
+				_p(img, 4, 1, 3, 6, hr)
+				_p(img, 1, 3, 3, 2, hr)
+				_p(img, 0, 4, 2, 3, hl)
+				_p(img, 5, 3, 7, 1, band)
+				_p(img, 10, 5, 1, 1, k)
+				_p(img, 11, 7, 1, 1, Color("#c0605a"))
+			else:
+				_p(img, 3, 2, 10, 7, sk)
+				_p(img, 3, 1, 10, 2, hr)
+				_p(img, 3, 3, 1, 4, hr)
+				_p(img, 12, 3, 1, 4, hr)
+				_p(img, 4, 3, 8, 1, band)
+				if f == "front":
+					_p(img, 5, 5, 1, 1, k)
+					_p(img, 10, 5, 1, 1, k)
+					_p(img, 7, 7, 2, 1, Color("#c0605a"))
+					_p(img, 4, 6, 1, 1, Color("#f2a0a0"))
+					_p(img, 11, 6, 1, 1, Color("#f2a0a0"))
+				else:
+					_p(img, 3, 2, 10, 6, hr)
+					_p(img, 4, 3, 8, 1, band)
+					_p(img, 6, 8, 4, 3, hl)
+		"batboy":
+			var sk := _skin(species)
+			var cap := Color("#2f4fb0")
+			var cd := Color("#1f357a")
+			var hr := Color("#5a3a20")
+			if f == "side":
+				_p(img, 4, 3, 9, 6, sk)
+				_p(img, 4, 1, 9, 3, cap)
+				_p(img, 12, 3, 3, 1, cd)
+				_p(img, 4, 4, 2, 2, hr)
+				_p(img, 10, 5, 1, 1, k)
+				_p(img, 11, 7, 1, 1, Color("#a0503a"))
+			else:
+				_p(img, 3, 3, 10, 6, sk)
+				_p(img, 3, 1, 10, 3, cap)
+				if f == "front":
+					_p(img, 2, 3, 12, 1, cd)
+					_p(img, 7, 1, 2, 2, Color("#f7f4ea"))
+					_p(img, 5, 5, 1, 1, k)
+					_p(img, 10, 5, 1, 1, k)
+					_p(img, 6, 7, 4, 1, Color("#a0503a"))
+				else:
+					_p(img, 3, 3, 10, 2, hr)
+		"goofy":
+			var sk := _skin(species)
+			var hr := Color("#1b1b24")
+			if f == "side":
+				_p(img, 4, 3, 9, 6, sk)
+				_p(img, 4, 1, 8, 3, hr)
+				_p(img, 5, 0, 1, 1, hr)
+				_p(img, 8, 0, 1, 1, hr)
+				_p(img, 3, 2, 1, 2, hr)
+				_p(img, 11, 1, 2, 1, hr)
+				_p(img, 10, 5, 1, 1, k)
+				_p(img, 10, 7, 3, 1, w)
+			else:
+				_p(img, 3, 3, 10, 6, sk)
+				_p(img, 3, 1, 10, 3, hr)
+				_p(img, 4, 0, 1, 1, hr)
+				_p(img, 7, 0, 2, 1, hr)
+				_p(img, 11, 0, 1, 1, hr)
+				_p(img, 2, 2, 1, 1, hr)
+				_p(img, 13, 2, 1, 1, hr)
+				if f == "front":
+					_p(img, 5, 5, 1, 1, k)
+					_p(img, 10, 5, 1, 1, k)
+					_p(img, 5, 7, 6, 1, w)
+					_p(img, 5, 8, 6, 1, Color("#c0605a"))
+					_p(img, 9, 8, 1, 1, Color("#ff7a9a"))
+				else:
+					_p(img, 3, 3, 10, 3, hr)
+		"brawler":
+			var sk := _skin(species)
+			var hr := Color("#141420")
+			if f == "side":
+				_p(img, 4, 3, 9, 6, sk)
+				_p(img, 4, 1, 8, 2, hr)
+				_p(img, 4, 0, 1, 1, hr)
+				_p(img, 7, 0, 1, 1, hr)
+				_p(img, 10, 0, 1, 1, hr)
+				_p(img, 4, 3, 2, 3, hr)
+				_p(img, 9, 4, 3, 1, hr)
+				_p(img, 10, 5, 1, 1, k)
+				_p(img, 10, 7, 2, 1, Color("#7a3a2a"))
+			else:
+				_p(img, 3, 3, 10, 6, sk)
+				_p(img, 3, 1, 10, 2, hr)
+				for sx: int in [3, 6, 9, 12]:
+					_p(img, sx, 0, 1, 1, hr)
+				if f == "front":
+					_p(img, 4, 4, 2, 1, hr)
+					_p(img, 6, 5, 1, 1, hr)
+					_p(img, 10, 4, 2, 1, hr)
+					_p(img, 9, 5, 1, 1, hr)
+					_p(img, 5, 5, 1, 1, k)
+					_p(img, 10, 5, 1, 1, k)
+					_p(img, 6, 7, 4, 1, Color("#7a3a2a"))
+					_p(img, 11, 6, 2, 1, Color("#f0d8a8"))
+				else:
+					_p(img, 3, 3, 10, 3, hr)
+		"baby":
+			var sk := _skin(species)
+			var tuft := Color("#d8a050")
+			var pac := Color("#59b0ff")
+			if f == "side":
+				_p(img, 3, 1, 10, 8, sk)
+				_p(img, 7, 0, 2, 1, tuft)
+				_p(img, 10, 4, 1, 1, k)
+				_p(img, 12, 6, 2, 2, pac)
+				_p(img, 13, 6, 1, 1, w)
+				_p(img, 9, 6, 1, 1, Color("#f2a0a0"))
+			else:
+				_p(img, 2, 1, 12, 8, sk)
+				_p(img, 7, 0, 2, 1, tuft)
+				if f == "front":
+					_p(img, 4, 4, 2, 2, w)
+					_p(img, 10, 4, 2, 2, w)
+					_p(img, 5, 5, 1, 1, k)
+					_p(img, 10, 5, 1, 1, k)
+					_p(img, 6, 7, 4, 2, pac)
+					_p(img, 7, 7, 2, 1, w)
+					_p(img, 3, 6, 1, 1, Color("#f2a0a0"))
+					_p(img, 12, 6, 1, 1, Color("#f2a0a0"))
 		"mole":
 			var b := Color("#7a5236")
 			var lt := Color("#c79a73")
@@ -245,6 +389,11 @@ static func _skin(species: String) -> Color:
 		"fox": return Color("#ec7f2f")
 		"bot": return Color("#b7bfcc")
 		"cheese": return Color("#f5c542")
+		"girl": return Color("#f2c29b")
+		"batboy": return Color("#e8b48a")
+		"goofy": return Color("#f0c8a0")
+		"brawler": return Color("#c98d64")
+		"baby": return Color("#ffd9c0")
 	return Color("#7a5236")
 
 
@@ -254,6 +403,9 @@ static func _body(img: Image, species: String, kit: Array, role: int, f: String,
 	var skin := _skin(species)
 	var sock := Color("#f2f0e6")
 	var boot := Color("#2a2233")
+	if species == "baby":
+		sock = skin
+		boot = skin.darkened(0.12)
 	var a := 0   # front-leg offset
 	var b := 0   # back-leg offset
 	var lift_a := 0
@@ -286,14 +438,26 @@ static func _body(img: Image, species: String, kit: Array, role: int, f: String,
 	_p(img, 5, 9, 6, 5, k1)
 	_p(img, 5, 14, 6, 1, k2)
 	_p(img, 5, 11, 6, 1, k2)
+	if species == "baby":
+		# Chunky: a round belly, a big nappy and chubby legs.
+		if f == "side":
+			_p(img, 4, 9, 8, 5, k1)
+			_p(img, 11, 10, 1, 3, k1)
+			_p(img, 4, 13, 8, 3, Color("#f7f7f2"))
+			_p(img, 4, 13, 8, 1, Color("#d8d8e0"))
+			_p(img, 5, 16, 5, 2, skin)
+		else:
+			_p(img, 3, 9, 10, 5, k1)
+			_p(img, 4, 10, 8, 1, k2)
+			_p(img, 3, 13, 10, 3, Color("#f7f7f2"))
+			_p(img, 3, 13, 10, 1, Color("#d8d8e0"))
+			_p(img, 4, 16, 3, 2, skin)
+			_p(img, 9, 16, 3, 2, skin)
 	# arms
 	var glove := Color("#f4f4f4") if role == Player.Role.KEEPER else skin
 	var arm_y := 8 if pose == "cheer" else 10
-	if pose == "cheer":
-		_p(img, 3, 6, 2, 4, k1)
-		_p(img, 11, 6, 2, 4, k1)
-		_p(img, 3, 5, 2, 2, glove)
-		_p(img, 11, 5, 2, 2, glove)
+	if pose == "cheer" and f != "side":
+		pass   # raised arms go on after the head
 	elif f == "side":
 		_p(img, 7, arm_y, 2, 3, k2)
 		_p(img, 7, arm_y + 3, 2, 1, glove)
@@ -354,6 +518,122 @@ static func _slide(img: Image, species: String, kit: Array, role: int, frame: in
 		_p(img, 4, 12 if frame == 0 else 15, 1, 2, Color("#ffe14d"))
 
 
+## Light from the top-left: lift the top and left edge of each shape and shade its
+## bottom and right edge, so flat sprites read as rounded.
+static func _shade(src: Image) -> Image:
+	var out := src.duplicate() as Image
+	var w := src.get_width()
+	var h := src.get_height()
+	for y in h:
+		for x in w:
+			var c := src.get_pixel(x, y)
+			if c.a == 0.0:
+				continue
+			var open_r := x == w - 1 or src.get_pixel(x + 1, y).a == 0.0
+			var open_b := y == h - 1 or src.get_pixel(x, y + 1).a == 0.0
+			var open_l := x == 0 or src.get_pixel(x - 1, y).a == 0.0
+			var open_t := y == 0 or src.get_pixel(x, y - 1).a == 0.0
+			var near_r := x >= w - 2 or src.get_pixel(x + 2, y).a == 0.0
+			var near_b := y >= h - 2 or src.get_pixel(x, y + 2).a == 0.0
+			if open_r or open_b:
+				out.set_pixel(x, y, c.darkened(0.3))
+			elif open_l or open_t:
+				out.set_pixel(x, y, c.lightened(0.2))
+			elif near_r or near_b:
+				out.set_pixel(x, y, c.darkened(0.12))
+	return out
+
+
+## Arms thrown up beside the head (drawn after the head so they stay visible).
+static func _cheer_arms(img: Image, species: String, kit: Array, role: int) -> void:
+	var k1: Color = kit[0]
+	var glove := Color("#f4f4f4") if role == Player.Role.KEEPER else _skin(species)
+	# Fists pumped out wide, clear of the head.
+	_p(img, 3, 9, 2, 2, k1)
+	_p(img, 11, 9, 2, 2, k1)
+	_p(img, 1, 7, 2, 2, k1)
+	_p(img, 13, 7, 2, 2, k1)
+	_p(img, 0, 5, 2, 2, glove)
+	_p(img, 14, 5, 2, 2, glove)
+
+
+## A one-pixel line in sprite coordinates.
+static func _line(img: Image, x0: int, y0: int, x1: int, y1: int, c: Color) -> void:
+	var n := maxi(absi(x1 - x0), absi(y1 - y0))
+	for i in n + 1:
+		var t := float(i) / maxf(1.0, n)
+		_p(img, int(roundf(lerpf(x0, x1, t))), int(roundf(lerpf(y0, y1, t))), 1, 1, c)
+
+
+## Character props and special poses: the bat, the racket, the punch and the goofy run.
+static func _extras(img: Image, species: String, kit: Array, f: String, pose: String) -> void:
+	var sk := _skin(species)
+	var k1: Color = kit[0]
+	match species:
+		"batboy":
+			var wood := Color("#c08040")
+			var wd := Color("#7a4a20")
+			if pose == "swing":
+				_p(img, 8, 10, 3, 2, sk)
+				_p(img, 11, 10, 3, 1, wd)
+				_p(img, 14, 9, 5, 3, wood)
+				_p(img, 14, 9, 5, 1, wood.lightened(0.3))
+			elif f == "side":
+				_line(img, 8, 11, 5, 3, wood)
+				_p(img, 4, 1, 2, 3, wood)
+			else:
+				_line(img, 11, 12, 14, 4, wood)
+				_p(img, 13, 2, 2, 3, wood)
+		"goofy":
+			if pose == "swat":
+				var fr := Color("#c8e04a")
+				var st := Color(0.95, 0.95, 0.9)
+				var sd := Color(0.7, 0.7, 0.65)
+				_p(img, 9, 10, 4, 1, Color("#2a2233"))
+				_p(img, 14, 5, 3, 1, fr)
+				_p(img, 14, 11, 3, 1, fr)
+				_p(img, 13, 6, 1, 5, fr)
+				_p(img, 17, 6, 1, 5, fr)
+				_p(img, 14, 6, 3, 5, st)
+				_p(img, 15, 6, 1, 5, sd)
+				_p(img, 14, 8, 3, 1, sd)
+			elif pose.begins_with("run"):
+				# Arms flung all over the place.
+				var fr2 := pose.right(1).to_int()
+				if f == "side":
+					if fr2 % 2 == 0:
+						_line(img, 9, 9, 12, 5, k1)
+						_p(img, 12, 3, 2, 2, sk)
+						_line(img, 6, 10, 3, 13, k1)
+						_p(img, 2, 13, 2, 2, sk)
+					else:
+						_line(img, 9, 10, 13, 10, k1)
+						_p(img, 14, 9, 2, 2, sk)
+						_line(img, 6, 9, 2, 6, k1)
+						_p(img, 1, 4, 2, 2, sk)
+				else:
+					var up := 4 if fr2 % 2 == 0 else 7
+					_line(img, 4, 9, 1, up + 1, k1)
+					_p(img, 0, up, 2, 2, sk)
+					_line(img, 11, 9, 14, 11 - up / 2, k1)
+					_p(img, 14, 10 - up / 2, 2, 2, sk)
+		"brawler":
+			if pose == "punch":
+				_p(img, 8, 9, 4, 2, k1)
+				_p(img, 12, 8, 4, 3, sk)
+				_p(img, 12, 8, 1, 3, sk.darkened(0.25))
+		"baby":
+			# Chubby arms in short onesie sleeves.
+			if pose != "cheer" and f != "side":
+				_p(img, 1, 9, 2, 3, k1)
+				_p(img, 13, 9, 2, 3, k1)
+				_p(img, 1, 12, 2, 2, sk)
+				_p(img, 13, 12, 2, 2, sk)
+			elif f == "side" and not pose.begins_with("dive"):
+				_p(img, 6, 10, 3, 3, k1)
+				_p(img, 7, 13, 2, 2, sk)
+
+
 static func _outline(src: Image) -> Image:
 	var out := src.duplicate() as Image
 	var w := src.get_width()
@@ -381,6 +661,9 @@ static func player(species: String, kit: Array, kit_key: String, role: int, faci
 	var img := Image.create_empty(SPR, SPR, false, Image.FORMAT_RGBA8)
 	var f := "side" if facing == "right" or facing == "left" else facing
 	var base_pose := pose
+	if pose == "swing" or pose == "swat" or pose == "punch":
+		f = "side"
+		base_pose = "idle" if pose == "swing" else "kick"
 	if pose == "dive":
 		f = "side"
 		base_pose = "kick"
@@ -392,12 +675,15 @@ static func player(species: String, kit: Array, kit_key: String, role: int, faci
 	else:
 		_body(img, species, kit, role, f, base_pose)
 		_head(img, species, f)
+		if base_pose == "cheer" and f != "side":
+			_cheer_arms(img, species, kit, role)
+		_extras(img, species, kit, f, pose)
 	if pose == "dive" or pose == "down":
 		img.rotate_90(COUNTERCLOCKWISE if pose == "dive" else CLOCKWISE)
 		var shifted := Image.create_empty(SPR, SPR, false, Image.FORMAT_RGBA8)
 		shifted.blit_rect(img, Rect2i(0, 0, SPR, SPR - 7), Vector2i(0, 7))
 		img = shifted
-	img = _outline(img)
+	img = _outline(_shade(img))
 	if facing == "left":
 		img.flip_x()
 	var tex := ImageTexture.create_from_image(img)
@@ -441,13 +727,13 @@ static func shadow(wide := 12) -> ImageTexture:
 		return _cache[key]
 	var h := maxi(3, wide / 3)
 	var img := Image.create_empty(wide, h, false, Image.FORMAT_RGBA8)
-	var c := Color(0.05, 0.05, 0.1, 0.45)
 	for y in h:
 		for x in wide:
 			var dx := (x + 0.5 - wide / 2.0) / (wide / 2.0)
 			var dy := (y + 0.5 - h / 2.0) / (h / 2.0)
-			if dx * dx + dy * dy <= 1.0:
-				img.set_pixel(x, y, c)
+			var d := dx * dx + dy * dy
+			if d <= 1.0:
+				img.set_pixel(x, y, Color(0.04, 0.04, 0.09, 0.5 if d < 0.4 else 0.3))
 	var tex := ImageTexture.create_from_image(img)
 	_cache[key] = tex
 	return tex
@@ -582,20 +868,25 @@ static func bumper(radius: int, col: Color) -> ImageTexture:
 	return tex
 
 
-static func net() -> ImageTexture:
-	if _cache.has("net"):
-		return _cache["net"]
+## Goal netting seen from above, darker toward the back. flip: back on the right.
+static func net(flip := false) -> ImageTexture:
+	var key := "net%d" % int(flip)
+	if _cache.has(key):
+		return _cache[key]
 	var w := int(Data.NET)
 	var h := int(Data.MOUTH * 2.0)
 	var img := Image.create_empty(w, h, false, Image.FORMAT_RGBA8)
-	img.fill(Color(0.03, 0.03, 0.07, 0.8))
-	var line := Color(0.92, 0.92, 0.98, 0.65)
 	for y in h:
 		for x in w:
-			if (x + y) % 6 == 0 or (x - y + 600) % 6 == 0:
-				img.set_pixel(x, y, line)
+			var depth := float(x) / float(w - 1)   # 0 at the back, 1 at the mouth
+			var c := Color(0.03, 0.03, 0.07, lerpf(0.92, 0.6, depth))
+			if (x + y) % 5 == 0 or (x - y + 600) % 5 == 0:
+				c = Color(0.92, 0.92, 0.98, lerpf(0.35, 0.8, depth))
+			img.set_pixel(x, y, c)
+	if flip:
+		img.flip_x()
 	var tex := ImageTexture.create_from_image(img)
-	_cache["net"] = tex
+	_cache[key] = tex
 	return tex
 
 
@@ -616,72 +907,136 @@ static func pitch(idx: int) -> ImageTexture:
 	var wall: Color = a["wall"]
 	var wall2: Color = a["wall2"]
 	img.fill(wall2)
-	# mown stripes
+	# Mown stripes, cut across in a checkerboard.
 	var grass: Array = a["grass"]
-	var i := 0
-	var x := 0
-	while x < W:
-		img.fill_rect(Rect2i(mx + x, top, 76, H), grass[i % 2])
-		x += 76
-		i += 1
+	var sw := 76
+	var bh := 50
+	for sx in range(0, W, sw):
+		for by in range(0, H, bh):
+			var c: Color = grass[(sx / sw) % 2]
+			if (by / bh) % 2 == 1:
+				c = c.lightened(0.04)
+			img.fill_rect(Rect2i(mx + sx, top + by, mini(sw, W - sx), mini(bh, H - by)), c)
+	# Grain: tiles of blades and flecks blended over the turf.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 77 + idx
 	var speck: Color = a["speck"]
-	for n in 5200:
-		img.set_pixel(mx + rng.randi_range(0, W - 1), top + rng.randi_range(0, H - 1), speck)
-	# markings
-	var ln: Color = a["line"]
+	var tiles: Array[Image] = []
+	for t in 3:
+		var tile := Image.create_empty(64, 64, false, Image.FORMAT_RGBA8)
+		for n in 300:
+			var tx := rng.randi_range(0, 63)
+			var ty := rng.randi_range(0, 62)
+			var r := rng.randf()
+			if r < 0.5:
+				tile.set_pixel(tx, ty, Color(speck, 0.85))
+				tile.set_pixel(tx, ty + 1, Color(speck, 0.45))
+			elif r < 0.82:
+				tile.set_pixel(tx, ty, Color(1, 1, 1, 0.08))
+				tile.set_pixel(tx, ty + 1, Color(1, 1, 1, 0.05))
+			else:
+				tile.set_pixel(tx, ty, Color(0, 0, 0, 0.1))
+		tiles.append(tile)
+	for ty in range(0, H, 64):
+		for tx in range(0, W, 64):
+			img.blend_rect(tiles[rng.randi() % 3], Rect2i(0, 0, mini(64, W - tx), mini(64, H - ty)), Vector2i(mx + tx, top + ty))
+	# Markings, painted on their own layer and blended in slightly see-through.
+	var ln := Color(a["line"], 0.88)
+	var lines := Image.create_empty(iw, ih, false, Image.FORMAT_RGBA8)
 	var ox := mx
 	var oy := top
 	var mid := H / 2
-	img.fill_rect(Rect2i(ox + W / 2 - 1, oy, 2, H), ln)
-	for d in 720:
-		var ang := d / 720.0 * TAU
-		img.fill_rect(Rect2i(ox + W / 2 + int(cos(ang) * 56.0) - 1, oy + mid + int(sin(ang) * 56.0) - 1, 2, 2), ln)
-	img.fill_rect(Rect2i(ox + W / 2 - 3, oy + mid - 3, 6, 6), ln)
+	lines.fill_rect(Rect2i(ox + W / 2 - 1, oy, 2, H), ln)
+	_arc(lines, ox + W / 2.0, oy + mid, 56.0, 0.0, TAU, ln)
+	lines.fill_rect(Rect2i(ox + W / 2 - 2, oy + mid - 2, 4, 4), ln)
 	for side in 2:
+		var s := 1 if side == 0 else -1
+		var gl := ox if side == 0 else ox + W
 		var bx := ox if side == 0 else ox + W - 104
 		var cx := ox + 104 if side == 0 else ox + W - 106
-		img.fill_rect(Rect2i(bx, oy + mid - 104, 104, 2), ln)
-		img.fill_rect(Rect2i(bx, oy + mid + 102, 104, 2), ln)
-		img.fill_rect(Rect2i(cx, oy + mid - 104, 2, 208), ln)
+		lines.fill_rect(Rect2i(bx, oy + mid - 104, 104, 2), ln)
+		lines.fill_rect(Rect2i(bx, oy + mid + 102, 104, 2), ln)
+		lines.fill_rect(Rect2i(cx, oy + mid - 104, 2, 208), ln)
 		var sx := ox if side == 0 else ox + W - 40
 		var scx := ox + 40 if side == 0 else ox + W - 42
-		img.fill_rect(Rect2i(sx, oy + mid - 68, 40, 2), ln)
-		img.fill_rect(Rect2i(sx, oy + mid + 66, 40, 2), ln)
-		img.fill_rect(Rect2i(scx, oy + mid - 68, 2, 136), ln)
-	# boundary paint
-	img.fill_rect(Rect2i(ox, oy, W, 2), ln)
-	img.fill_rect(Rect2i(ox, oy + H - 2, W, 2), ln)
-	img.fill_rect(Rect2i(ox, oy, 2, H), ln)
-	img.fill_rect(Rect2i(ox + W - 2, oy, 2, H), ln)
-	# back wall with sign panels
+		lines.fill_rect(Rect2i(sx, oy + mid - 68, 40, 2), ln)
+		lines.fill_rect(Rect2i(sx, oy + mid + 66, 40, 2), ln)
+		lines.fill_rect(Rect2i(scx, oy + mid - 68, 2, 136), ln)
+		# Penalty spot, and the arc where the box ends.
+		var px := gl + s * 72
+		lines.fill_rect(Rect2i(px - 1, oy + mid - 1, 3, 3), ln)
+		var reach := acos(32.0 / 44.0)
+		var a0 := -reach if side == 0 else PI - reach
+		_arc(lines, px, oy + mid, 44.0, a0, a0 + 2.0 * reach, ln)
+		# Corner arcs.
+		_arc(lines, gl, oy, 10.0, 0.0 if side == 0 else PI / 2.0, PI / 2.0 if side == 0 else PI, ln)
+		_arc(lines, gl, oy + H, 10.0, -PI / 2.0 if side == 0 else PI, 0.0 if side == 0 else PI * 1.5, ln)
+	lines.fill_rect(Rect2i(ox, oy, W, 2), ln)
+	lines.fill_rect(Rect2i(ox, oy + H - 2, W, 2), ln)
+	lines.fill_rect(Rect2i(ox, oy, 2, H), ln)
+	lines.fill_rect(Rect2i(ox + W - 2, oy, 2, H), ln)
+	img.blend_rect(lines, Rect2i(0, 0, iw, ih), Vector2i.ZERO)
+	# The walls throw a little shade onto the turf.
+	var shade := Image.create_empty(W, 12, false, Image.FORMAT_RGBA8)
+	for y in 12:
+		shade.fill_rect(Rect2i(0, y, W, 1), Color(0, 0, 0, 0.3 * (1.0 - y / 12.0)))
+	img.blend_rect(shade, Rect2i(0, 0, W, 12), Vector2i(mx, top))
+	var side_sh := Image.create_empty(6, H, false, Image.FORMAT_RGBA8)
+	for x in 6:
+		side_sh.fill_rect(Rect2i(x, 0, 1, H), Color(0, 0, 0, 0.2 * (1.0 - x / 6.0)))
+	img.blend_rect(side_sh, Rect2i(0, 0, 6, H), Vector2i(mx, top))
+	side_sh.flip_x()
+	img.blend_rect(side_sh, Rect2i(0, 0, 6, H), Vector2i(mx + W - 6, top))
+	# Back wall with sign panels.
 	var stand_h := 46
 	img.fill_rect(Rect2i(0, 0, iw, stand_h), a["stand"])
 	img.fill_rect(Rect2i(0, stand_h, iw, top - stand_h), wall)
+	img.fill_rect(Rect2i(0, stand_h, iw, 1), wall.lightened(0.3))
+	img.fill_rect(Rect2i(0, top - 4, iw, 1), wall.darkened(0.25))
 	img.fill_rect(Rect2i(0, top - 3, iw, 3), wall2)
 	var sign: Color = a["sign"]
-	var names := ["CLOBBERBALL", "NO WHISTLES", "BONK!", "PLAY DIRTY", "HIT THE WALL", "SPARK UP"]
-	var sx2 := 8
-	var n2 := 0
-	while sx2 < iw - 90:
-		var label: String = names[n2 % names.size()]
-		var pw := label.length() * 6 + 8
-		img.fill_rect(Rect2i(sx2, stand_h + 3, pw, 14), wall2)
-		_img_text(img, sx2 + 4, stand_h + 6, label, sign)
-		sx2 += pw + 22
-		n2 += 1
-	# side walls, with a gap for the goal mouths
+	_boards(img, stand_h + 3, iw, ["CLOBBERBALL", "NO WHISTLES", "BONK!", "PLAY DIRTY", "HIT THE WALL", "SPARK UP"], wall, wall2, sign, 8)
+	# Side walls, with a gap for the goal mouths.
 	img.fill_rect(Rect2i(mx - 8, top, 8, H), wall)
 	img.fill_rect(Rect2i(mx + W, top, 8, H), wall)
+	img.fill_rect(Rect2i(mx - 8, top, 1, H), wall.lightened(0.2))
+	img.fill_rect(Rect2i(mx + W + 7, top, 1, H), wall.darkened(0.3))
 	img.fill_rect(Rect2i(mx - int(Data.NET) - 2, top + mid - int(Data.MOUTH), int(Data.NET) + 2, int(Data.MOUTH) * 2), wall2)
 	img.fill_rect(Rect2i(mx + W, top + mid - int(Data.MOUTH), int(Data.NET) + 2, int(Data.MOUTH) * 2), wall2)
-	# front wall
-	img.fill_rect(Rect2i(0, top + H, iw, Data.BOT), wall2)
-	img.fill_rect(Rect2i(0, top + H, iw, 6), wall)
+	# Front boards, then a darker step below.
+	var fy := top + H
+	img.fill_rect(Rect2i(0, fy, iw, Data.BOT), wall2.darkened(0.25))
+	img.fill_rect(Rect2i(0, fy, iw, 18), wall)
+	img.fill_rect(Rect2i(0, fy, iw, 1), wall.lightened(0.35))
+	img.fill_rect(Rect2i(0, fy + 17, iw, 1), wall.darkened(0.35))
+	_boards(img, fy + 3, iw, ["SPARK UP", "CLOBBER CUP", "NO MERCY", "ALL GOALS", "BONK!"], wall, wall2, sign, 40)
+	img.fill_rect(Rect2i(0, fy + 18, iw, 1), wall2.lightened(0.1))
 	var tex := ImageTexture.create_from_image(img)
 	_cache[key] = tex
 	return tex
+
+
+## A row of framed sign panels painted along a wall.
+static func _boards(img: Image, y: int, iw: int, names: Array, wall: Color, wall2: Color, sign: Color, start: int) -> void:
+	var x := start
+	var n := 0
+	while x < iw - 90:
+		var label: String = names[n % names.size()]
+		var pw := label.length() * 6 + 8
+		img.fill_rect(Rect2i(x - 1, y - 1, pw + 2, 14), wall.darkened(0.4))
+		img.fill_rect(Rect2i(x, y, pw, 12), wall2)
+		img.fill_rect(Rect2i(x, y, pw, 1), wall2.lightened(0.18))
+		_img_text(img, x + 4, y + 2, label, sign)
+		x += pw + 22
+		n += 1
+
+
+## Dots a 2px line along a circular arc (angles in radians, y down).
+static func _arc(img: Image, cx: float, cy: float, r: float, a0: float, a1: float, col: Color) -> void:
+	var steps := int(r * absf(a1 - a0) * 2.0) + 2
+	for i in steps + 1:
+		var ang := lerpf(a0, a1, float(i) / steps)
+		img.fill_rect(Rect2i(int(roundf(cx + cos(ang) * r)) - 1, int(roundf(cy + sin(ang) * r)) - 1, 2, 2), col)
 
 
 ## Two alternating frames of a pixel crowd.

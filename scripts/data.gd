@@ -8,8 +8,11 @@ const BAR := 28.0       # ball must be lower than this to score
 const NET := 26.0       # goal depth
 const MX := 44          # art margin left/right of the pitch
 const TOP := 70         # art margin above the pitch (crowd + wall)
-const BOT := 24         # art margin below the pitch
+const BOT := 60         # art margin below the pitch (deep enough to keep the HUD off the field)
 const GRAVITY := 320.0
+## Overall game speed: everything on the pitch runs at this fraction of real time.
+## The match clock still counts real seconds.
+const GAME_SPEED := 0.9
 const CHARGE_TIME := 0.9
 const PERFECT_LO := 0.78
 const PERFECT_HI := 0.92
@@ -33,7 +36,7 @@ static var TEAMS: Array = [
 		"kit": [Color("#1fa8a0"), Color("#f4ecd0")],
 		"alt": [Color("#23306b"), Color("#f4ecd0")],
 		"gk": [Color("#c8e04a"), Color("#2a4a2a")],
-		"speed": 1.04, "power": 1.0, "tackle": 1.0,
+		"speed": 1.06, "power": 1.02, "tackle": 1.02,
 		"comet": "ZIGZAG", "comet_name": "ZIGZAG COMET",
 		"blurb": "BALANCED. COMET SWERVES WILDLY.",
 		"celebrations": [["TAIL CHASE", "orbit", "leaves"], ["MOON HOWL", "freeze", "notes", "cheer", "back"], ["POUNCE PILE", "pile", "stars"], ["SLY SHUFFLE", "shake", "confetti"], ["DEN DASH", "conga", "dust"]],
@@ -43,7 +46,7 @@ static var TEAMS: Array = [
 		"kit": [Color("#d7402f"), Color("#2b2d42")],
 		"alt": [Color("#f0a02c"), Color("#2b2d42")],
 		"gk": [Color("#54c6eb"), Color("#2b2d42")],
-		"speed": 0.94, "power": 1.14, "tackle": 1.02,
+		"speed": 0.98, "power": 1.14, "tackle": 1.05,
 		"comet": "OVERCLOCK", "comet_name": "OVERCLOCK COMET",
 		"blurb": "HEAVY SHOTS. COMET IS PURE SPEED.",
 		"celebrations": [["ROBOT DANCE", "robot", "sparks"], ["STACK ATTACK", "tower", "sparks"], ["SYSTEM REBOOT", "reboot", "smoke"], ["LASER SHOW", "laser", "lasers", "cheer", "front"], ["OVERHEAT", "shake", "smoke"]],
@@ -53,7 +56,7 @@ static var TEAMS: Array = [
 		"kit": [Color("#3467c9"), Color("#ffcf33")],
 		"alt": [Color("#7ccf5a"), Color("#26331f")],
 		"gk": [Color("#ef6b6b"), Color("#3a1d1d")],
-		"speed": 0.98, "power": 0.98, "tackle": 1.18,
+		"speed": 1.03, "power": 1.04, "tackle": 1.18,
 		"comet": "DIVER", "comet_name": "DIRT DIVER",
 		"blurb": "BIG TACKLES. COMET TUNNELS UNDERGROUND.",
 		"celebrations": [["DIG DIG DIG", "dig", "dirt"], ["HARD HAT HOP", "wave", "stars"], ["TUNNEL TRAIN", "conga", "dirt"], ["DRILL SPIN", "fastspin", "dirt"], ["MOLE PILE", "pile", "dirt"]],
@@ -67,6 +70,25 @@ static var TEAMS: Array = [
 		"comet": "FONDUE", "comet_name": "FONDUE COMET",
 		"blurb": "STICKY. COMET LEAVES DEFENDERS STUCK.",
 		"celebrations": [["SAY CHEESE", "freeze", "flash", "cheer", "front"], ["CHEESE WHEEL", "orbit", "crumbs"], ["FONDUE FALLS", "tower", "drips"], ["GRATE SHAKE", "shake", "crumbs"], ["BIG CHEESE", "lift", "confetti"]],
+	},
+	{
+		# The special team: every player is their own character. "squad" overrides the
+		# team's species and stats slot by slot (forward, top wing, bottom wing, back, keeper).
+		"name": "BACKYARD KIDS", "short": "KID", "species": "girl",
+		"kit": [Color("#ff7a2f"), Color("#23306b")],
+		"alt": [Color("#f2f2f2"), Color("#ff7a2f")],
+		"gk": [Color("#9fd8ff"), Color("#ffffff")],
+		"speed": 1.04, "power": 1.04, "tackle": 1.04,
+		"squad": [
+			{"name": "LINAEA", "species": "girl", "style": "", "speed": 1.22, "power": 1.25, "tackle": 1.15},
+			{"name": "LIAM", "species": "batboy", "style": "bat", "speed": 1.0, "power": 1.12, "tackle": 1.05},
+			{"name": "JACE", "species": "goofy", "style": "racket", "speed": 1.08, "power": 0.95, "tackle": 1.0},
+			{"name": "JARED", "species": "brawler", "style": "brawler", "speed": 0.98, "power": 1.0, "tackle": 1.25},
+			{"name": "BIG BABY", "species": "baby", "style": "baby", "speed": 0.8, "power": 1.1, "tackle": 1.0},
+		],
+		"comet": "LEAP", "comet_name": "HOME RUN COMET",
+		"blurb": "A STAR STRIKER, A BAT, A RACKET AND A GIANT BABY.",
+		"celebrations": [["HOME RUN TROT", "orbit", "dust"], ["AIR GUITAR", "bounce", "notes"], ["BACKYARD PILE", "pile", "stars"], ["VICTORY LAP", "conga", "confetti"], ["SHOW OFF", "lift", "confetti"]],
 	},
 ]
 

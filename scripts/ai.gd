@@ -261,15 +261,27 @@ static func _keeper(g: Game, k: Player, skill: Dictionary) -> void:
 	target.y = clampf(target.y, Data.H / 2.0 - Data.MOUTH + 6.0, Data.H / 2.0 + Data.MOUTH - 6.0)
 
 	if b.holder == null and b.shot_kind > 0 and b.shot_team != k.team and absf(b.vel.x) > 1.0:
-		var tt := (k.pos.x - b.pos.x) / b.vel.x
+		# Follow the ball's flight forward (bend included) to where it meets the keeper's line.
+		var tt := -1.0
+		var pp := b.pos
+		var pv := b.vel
+		var bt := b.bend_t
+		for i in 48:
+			if (k.pos.x - pp.x) * signf(b.vel.x) <= 0.0:
+				tt = i / 60.0
+				break
+			if bt > 0.0:
+				pv = pv.rotated(b.bend / 60.0)
+				bt -= 1.0 / 60.0
+			pp += pv / 60.0
 		if tt > 0.0 and tt < 0.75:
-			var pred := b.pos.y + b.vel.y * tt
+			var pred := pp.y
 			pred = clampf(pred, Data.H / 2.0 - Data.MOUTH - 8.0, Data.H / 2.0 + Data.MOUTH + 8.0)
 			target.y = pred
 			if tt < 0.32 and absf(pred - k.pos.y) > 10.0 and not (k in b.beaten):
 				k.state = Player.State.DIVE
 				k.st = 0.42
-				k.vel = Vector2(0.0, signf(pred - k.pos.y)) * 205.0 * float(skill["keeper"])
+				k.vel = Vector2(0.0, signf(pred - k.pos.y)) * 225.0 * float(skill["keeper"])
 				k.facing = Vector2(s, 0.0)
 				return
 	elif b.holder == null and b.shot_kind == 0 and absf(b.pos.x - gx) < 100.0 and absf(b.pos.y - Data.H / 2.0) < 100.0:

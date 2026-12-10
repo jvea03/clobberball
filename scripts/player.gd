@@ -61,6 +61,9 @@ var e_dash := false
 var kit_key := ""
 var kit: Array = []
 var species := "frog"
+var pname := ""        # a named character (the Backyard Kids)
+var style := ""        # special moves: "bat", "racket", "brawler" or "baby"
+var slammed := false    # a body slam has landed
 
 
 func clear_events() -> void:

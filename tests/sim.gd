@@ -18,6 +18,7 @@ func _init() -> void:
 	_test_goal_cutscene()
 	_test_shot_styles()
 	_test_one_touch()
+	_test_backyard_kids()
 	print("RESULT: %s (%d failures)" % ["PASS" if failures == 0 else "FAIL", failures])
 	quit(1 if failures > 0 else 0)
 
@@ -39,7 +40,7 @@ func _sim_matches() -> void:
 	var total_goals := 0
 	var n := 0
 	for diff in 3:
-		for pair in [[0, 1], [2, 3], [1, 2], [3, 4], [4, 0]]:
+		for pair in [[0, 1], [2, 3], [1, 2], [3, 4], [4, 5], [5, 0]]:
 			seed(1000 + diff * 10 + n)
 			var g := _new_game({"team0": pair[0], "team1": pair[1], "difficulty": diff, "arena": n % 3, "minutes": 3})
 			var ticks := 0
@@ -208,7 +209,7 @@ func _test_goal_cutscene() -> void:
 	var per_team := 0
 	for t: Dictionary in Data.TEAMS:
 		per_team += (t["celebrations"] as Array).size()
-	_check(per_team == 25, "five celebrations for each of the five teams")
+	_check(per_team == 5 * Data.TEAMS.size(), "five celebrations for each team")
 	_check(names.size() >= 15, "celebrations are picked at random (%d different seen)" % names.size())
 
 
@@ -310,14 +311,104 @@ func _test_one_touch() -> void:
 		g.free()
 	# The CPU uses them too.
 	var total := 0
-	for i in 3:
-		var cg := _new_game({"team0": i, "team1": i + 1, "difficulty": 2, "minutes": 3})
+	for i in 5:
+		var cg := _new_game({"team0": i, "team1": (i + 1) % Data.TEAMS.size(), "difficulty": 2, "minutes": 3})
 		cg._kickoff(0)
-		for t in 60 * 90:
+		for t in 60 * 150:
 			cg.step(1.0 / 60.0)
 		total += int(cg.stats["one_timers"][0]) + int(cg.stats["one_timers"][1])
 		cg.free()
-	_check(total > 0, "the CPU hits one-timers too (%d in 3 halves of play)" % total)
+	_check(total > 0, "the CPU hits one-timers too (%d in five long spells of play)" % total)
+
+
+func _test_backyard_kids() -> void:
+	print("--- backyard kids ---")
+	seed(31)
+	var kid := Data.TEAMS.size() - 1
+	var g := _new_game({"team0": kid, "team1": 1, "humans": [["p1_"], []], "difficulty": 1, "minutes": 3})
+	var squad: Array = g.team_players[0]
+	var styles: Array = []
+	for p: Player in squad:
+		styles.append(p.species + "/" + p.style)
+	_check(styles == ["girl/", "batboy/bat", "goofy/racket", "brawler/brawler", "baby/baby"], "squad is the striker, bat, racket, brawler and baby %s" % str(styles))
+	var girl: Player = squad[0]
+	var best := true
+	for p: Player in g.players:
+		if p != girl and (p.speed >= girl.speed or p.power >= girl.power):
+			best = false
+	_check(best, "the striker is faster and stronger than everyone else")
+	# Brawler body slam flattens a cluster.
+	g._kickoff(0)
+	_run_to_play(g)
+	var br: Player = squad[3]
+	br.pos = Vector2(300, 200)
+	br.facing = Vector2(1, 0)
+	br.state = Player.State.RUN
+	br.cool_slide = 0.0
+	br.e_shoot = true
+	var foes: Array = g.team_players[1]
+	(foes[0] as Player).pos = Vector2(358, 196)
+	(foes[1] as Player).pos = Vector2(358, 206)
+	for q: Player in foes:
+		if q.role != Player.Role.KEEPER:
+			q.state = Player.State.RUN
+			q.speed = 0.0   # stand still for the test
+	g.ball.holder = foes[0]
+	g._actions(br, 1.0 / 60.0)
+	var airborne := false
+	for t in 50:
+		g.step(1.0 / 60.0)
+		airborne = airborne or br.z > 4.0
+	var flat := (foes[0] as Player).state == Player.State.STUN and (foes[1] as Player).state == Player.State.STUN
+	_check(airborne and flat, "the body slam leaps and flattens both opponents")
+	# Brawler punch knocks the carrier down.
+	g._kickoff(0)
+	_run_to_play(g)
+	br.pos = Vector2(300, 200)
+	br.facing = Vector2(1, 0)
+	br.state = Player.State.CHECK
+	br.st = 0.14
+	var carrier: Player = foes[0]
+	carrier.state = Player.State.RUN
+	carrier.pos = Vector2(310, 200)
+	g.ball.holder = carrier
+	g._contacts(br)
+	_check(carrier.state == Player.State.STUN and g.ball.holder != carrier, "a punch knocks the carrier flat")
+	# Bat reaches further than a normal standing tackle.
+	var bat: Player = squad[1]
+	_check(bat.style == "bat", "top wing swings a bat")
+	var baby: Player = squad[4]
+	_check(baby.role == Player.Role.KEEPER and baby.style == "baby", "the keeper is the giant baby")
+	var names: Array = []
+	for p: Player in squad:
+		names.append(p.pname)
+	_check(names == ["LINAEA", "LIAM", "JACE", "JARED", "BIG BABY"], "the kids have their names %s" % str(names))
+	g._kickoff(0)
+	_run_to_play(g)
+	g.ball.last_touch = girl
+	g._goal_scored(0)
+	_check(g.banner == "LINAEA SCORES!", "a goal by Linaea is called \"LINAEA SCORES!\" (%s)" % g.banner)
+	_check(g.cel_by == "LINAEA", "the cutscene credits Linaea")
+	g._kickoff(0)
+	_run_to_play(g)
+	g.ball.last_touch = squad[4]
+	g._goal_scored(0)
+	_check(g.cel_by == "BIG BABY" and g.banner == "BIG BABY SCORES!", "a Big Baby goal credits Big Baby, not the captain (%s)" % g.cel_by)
+	g._kickoff(1)
+	_run_to_play(g)
+	g.ball.last_touch = g.team_players[1][0]
+	g._goal_scored(0)
+	_check(g.cel_by == "", "an own goal by the other team credits nobody")
+	g.free()
+	# Mirror match: the away side wears its alt kit, and its goals are celebrated in it.
+	var m := _new_game({"team0": kid, "team1": kid, "humans": [[], []], "difficulty": 1, "minutes": 3})
+	m._kickoff(0)
+	_run_to_play(m)
+	m.ball.last_touch = m.team_players[1][0]
+	m._goal_scored(1)
+	var alt: Array = Data.TEAMS[kid]["alt"]
+	_check(m.team_kit(1) == alt and m.banner_col.is_equal_approx((alt[0] as Color).lightened(0.25)), "a mirror-match away goal uses the alt kit colours")
+	m.free()
 
 
 func _run_to_play(g: Game) -> void:

@@ -368,7 +368,22 @@ func _draw_backdrop() -> void:
 	for i in range(-1, int(s.x / 96.0) + 2):
 		draw_rect(Rect2(i * 96 + off - 48.0, 0, 48, s.y), a)
 		draw_rect(Rect2(i * 96 + off, 0, 48, s.y), b)
+	# A stand of fans along the top, then the boards.
+	var crowd := Art.crowd(0, int(t * 2.0))
+	var cw := crowd.get_width()
+	for i in range(0, int(s.x / cw) + 2):
+		draw_texture(crowd, Vector2(i * cw - fmod(t * 6.0, cw), 0))
+	draw_rect(Rect2(0, 46, s.x, 10), Color("#6b4a32"))
+	draw_rect(Rect2(0, 46, s.x, 1), Color("#9a7254"))
+	draw_rect(Rect2(0, 55, s.x, 2), Color("#3a2718"))
 	draw_rect(Rect2(Vector2.ZERO, s), Color(0.05, 0.03, 0.1, 0.45))
+	# Darken the edges a touch.
+	for k in 6:
+		var e := 6.0 + k * 6.0
+		var c := Color(0.02, 0.01, 0.05, 0.05)
+		draw_rect(Rect2(0, 0, e, s.y), c)
+		draw_rect(Rect2(s.x - e, 0, e, s.y), c)
+		draw_rect(Rect2(0, s.y - e, s.x, e), c)
 
 
 func _team_sprite(team: int, x: float, y: float, facing: String, pose: String, kit_alt := false) -> void:
@@ -376,12 +391,18 @@ func _team_sprite(team: int, x: float, y: float, facing: String, pose: String, k
 	var kit: Array = td["alt"] if kit_alt else td["kit"]
 	var key := "%d%s" % [team, "alt" if kit_alt else ""]
 	var tex := Art.player(td["species"], kit, key, Player.Role.CAPTAIN, facing, pose)
+	draw_texture_rect(Art.shadow(14), Rect2(x + 10, y + 40, 28, 8), false)
 	draw_texture_rect(tex, Rect2(x, y, 48, 48), false)
 
 
 func _draw_title() -> void:
 	var bob := floorf(sin(t * 2.5) * 2.0)
-	Art.text_c(self, 240, 26 + bob, "CLOBBERBALL", Color("#ffd23f"), 4)
+	var lx := floorf(240 - Art.text_width("CLOBBERBALL", 4) / 2.0)
+	for o: Vector2 in [Vector2(-2, 0), Vector2(2, 0), Vector2(0, -2), Vector2(0, 6), Vector2(-2, 6), Vector2(2, 6), Vector2(-2, 4), Vector2(2, 4)]:
+		Art.text(self, Vector2(lx, 26 + bob) + o, "CLOBBERBALL", Art.OUTLINE, 4, false)
+	Art.text(self, Vector2(lx, 30 + bob), "CLOBBERBALL", Color("#e8662a"), 4, false)
+	Art.text(self, Vector2(lx, 28 + bob), "CLOBBERBALL", Color("#ffb03a"), 4, false)
+	Art.text(self, Vector2(lx, 26 + bob), "CLOBBERBALL", Color("#ffe14d"), 4, false)
 	Art.text_c(self, 240, 66, "NO WHISTLES. NO MERCY. ALL GOALS.", Color("#f7f4ea"))
 	# A little parade across the title.
 	for i in Data.TEAMS.size():
@@ -392,6 +413,7 @@ func _draw_title() -> void:
 	var hop := absf(sin(t * 6.0)) * 18.0
 	draw_texture_rect(Art.ball(int(t * 8.0)), Rect2(bx, 240 - hop, 16, 16), false)
 	var opts := _title_opts()
+	Art.panel(self, Rect2(168, 89, 144, opts.size() * 16 + 6), Color("#ffd23f"), 0.85)
 	for i in opts.size():
 		var sel := row == i and not touch_mode
 		var label: String = opts[i]
@@ -401,7 +423,7 @@ func _draw_title() -> void:
 
 
 func _draw_help() -> void:
-	draw_rect(Rect2(14, 10, 452, 250), Color(0.05, 0.04, 0.09, 0.88))
+	Art.panel(self, Rect2(14, 10, 452, 250), Color("#ffd23f"), 0.93)
 	Art.text_c(self, 240, 16, "HOW TO PLAY", Color("#ffd23f"), 2)
 	var y := 38
 	var lines := [
@@ -438,7 +460,7 @@ func _draw_help() -> void:
 
 
 func _draw_setup() -> void:
-	draw_rect(Rect2(14, 10, 452, 250), Color(0.05, 0.04, 0.09, 0.85))
+	Art.panel(self, Rect2(14, 10, 452, 250), Color("#ffd23f"), 0.93)
 	var modes := ["1P VS CPU", "2P VERSUS", "WATCH CPU", "CLOBBER CUP"]
 	Art.text_c(self, 240, 16, modes[mode], Color("#ffd23f"), 2)
 	if mode == 3:
@@ -476,7 +498,7 @@ func _draw_setup() -> void:
 
 
 func _draw_result() -> void:
-	draw_rect(Rect2(14, 10, 452, 250), Color(0.05, 0.04, 0.09, 0.88))
+	Art.panel(self, Rect2(14, 10, 452, 250), Color("#ffd23f"), 0.93)
 	var sc: Array = result["score"]
 	var tms: Array = result["teams"]
 	var st: Dictionary = result["stats"]
@@ -540,7 +562,7 @@ func _draw_cup_setup() -> void:
 
 
 func _draw_bracket() -> void:
-	draw_rect(Rect2(14, 10, 452, 250), Color(0.05, 0.04, 0.09, 0.88))
+	Art.panel(self, Rect2(14, 10, 452, 250), Color("#ffd23f"), 0.93)
 	if cup.won():
 		var cols := [Color("#ffd23f"), Color("#ff5fd2"), Color("#5ff5ff"), Color("#7ccf5a")]
 		for i in 40:

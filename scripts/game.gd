@@ -78,6 +78,11 @@ var cel_time := 0.0
 var cel_anchor := Vector2.ZERO
 var cel_crew: Array[Player] = []
 var cel_star: Player
+var cel_props: Array = []
+var cel_fw: Array = []        # celebration fireworks in flight
+var cel_fw_t := 0.0
+var cel_finish := false
+var cel_by := ""   # the named scorer shown in the cutscene, if any
 var goal_t := 0.0            # time since the goal, before the cut to the cutscene
 var cine := false            # celebration cutscene is showing
 var zoom := 1.0
@@ -127,6 +132,14 @@ func setup(cfg: Dictionary) -> void:
 			p.speed = td["speed"]
 			p.power = td["power"]
 			p.tackle = td["tackle"]
+			if td.has("squad"):
+				var sq: Dictionary = td["squad"][i]
+				p.species = sq["species"]
+				p.style = sq.get("style", "")
+				p.pname = sq.get("name", "")
+				p.speed = sq["speed"]
+				p.power = sq["power"]
+				p.tackle = sq["tackle"]
 			if i == 4:
 				p.role = Player.Role.KEEPER
 				p.kit = td["gk"]
@@ -261,7 +274,7 @@ func _physics_process(dt: float) -> void:
 			else:
 				quit_requested.emit()
 	if not paused:
-		step(dt)
+		step(dt * Data.GAME_SPEED)
 
 
 func toggle_pause() -> void:
@@ -305,7 +318,7 @@ func step(dt: float) -> void:
 				show_hints = false
 				Sfx.play("whistle")
 		Phase.PLAY:
-			clock -= dt
+			clock -= dt / Data.GAME_SPEED   # the clock stays in real seconds
 			if clock <= 0.0 and not overtime:
 				clock = 0.0
 				if score[0] == score[1]:
@@ -559,10 +572,14 @@ func _update_player(p: Player, dt: float) -> void:
 					_flames(p)
 		Player.State.SLIDE:
 			p.st -= dt
-			p.vel = p.vel.move_toward(Vector2.ZERO, 340.0 * dt)
-			_slide_dust(p)
-			_contacts(p)
-			if p.st <= 0.0:
+			if not (p.style == "brawler" and p.z > 0.0):
+				p.vel = p.vel.move_toward(Vector2.ZERO, 340.0 * dt)
+				_slide_dust(p)
+			if p.style == "brawler":
+				_body_slam(p)
+			else:
+				_contacts(p)
+			if p.st <= 0.0 and p.z <= 0.0:
 				p.state = Player.State.RECOVER
 				p.st = 0.24
 				p.vel *= 0.3
@@ -655,6 +672,17 @@ func _actions(p: Player, dt: float) -> void:
 			p.slid = true
 			p.cool_slide = 1.0
 			p.vel = p.facing * 245.0 * p.tackle
+			if p.style == "brawler":
+				# Body slam: leap, then flatten everyone near the landing spot.
+				p.vz = 130.0
+				p.z = 0.5
+				p.st = 0.9
+				p.vel = p.facing * 70.0 * p.tackle   # a ~60px hop
+				p.slammed = false
+			elif p.style == "racket":
+				# Belly slide: further and flatter.
+				p.st = 0.55
+				p.vel = p.facing * 275.0 * p.tackle
 			burst(p.pos, 4, Color("#d8e8c8"), 30.0, 0.3)
 			Sfx.play("wall")
 		elif p.e_lob and p.cool_check <= 0.0:
@@ -751,11 +779,29 @@ func _contacts(p: Player) -> void:
 		if q.state == Player.State.STUN or q.z > 6.0 or q.state == Player.State.HOLD:
 			continue
 		var reach := 12.0 if p.state == Player.State.SLIDE else 14.0
+		if p.style == "bat":
+			reach += 6.0       # the bat reaches further
+		elif p.style == "racket" and p.state == Player.State.CHECK:
+			reach += 4.0
 		if p.pos.distance_to(q.pos) > reach:
 			continue
 		var dir := q.pos - p.pos
 		dir = p.facing if dir.length() < 0.5 else dir.normalized()
 		var had := ball.holder == q
+		if p.state == Player.State.CHECK and p.style == "brawler":
+			# A punch knocks the opponent flat instead of poking the ball.
+			knock(q, dir, 150.0 * p.tackle, 0.55, p.team)
+			p.state = Player.State.RECOVER
+			p.st = 0.2
+			p.vel *= 0.3
+			if had:
+				stats["tackles"][p.team] += 1
+				add_meter(p.team, 3.0)
+			float_text(q.pos, "POW!", Color("#ffe14d"))
+			burst(q.pos, 8, Color("#ffe14d"), 80.0, 0.3)
+			Sfx.play("bonk", -4.0)
+			shake = maxf(shake, 2.0)
+			return
 		if p.state == Player.State.CHECK:
 			_standing_tackle(p, q, dir, had)
 			return
@@ -774,6 +820,28 @@ func _contacts(p: Player) -> void:
 			add_meter(q.team, 3.0)
 			if item[q.team] == Data.Item.NONE:
 				_give_item(q.team, q.pos)
+
+
+func _body_slam(p: Player) -> void:
+	if p.slammed or p.z > 0.0:
+		return
+	p.slammed = true
+	p.vel = Vector2.ZERO
+	for q: Player in team_players[1 - p.team]:
+		if q.state == Player.State.STUN or q.state == Player.State.HOLD or q.z > 6.0:
+			continue
+		var d := q.pos - p.pos
+		if d.length() > 26.0:
+			continue
+		var had := ball.holder == q
+		knock(q, p.facing if d.length() < 0.5 else d.normalized(), 200.0, 0.9, p.team)
+		if had:
+			stats["tackles"][p.team] += 1
+			add_meter(p.team, 3.0)
+	float_text(p.pos + Vector2(0, -16), "SLAM!", Color("#ff8a2a"))
+	burst(p.pos, 16, Color("#e6e0c8"), 110.0, 0.4)
+	Sfx.play("boom", -4.0)
+	shake = maxf(shake, 4.0)
 
 
 ## Standing tackle: a quick poke at the ball. A clean win takes the ball outright and
@@ -809,9 +877,17 @@ func _standing_tackle(p: Player, q: Player, dir: Vector2, had: bool) -> void:
 	p.think = randf_range(0.05, 0.2)
 	stats["tackles"][p.team] += 1
 	add_meter(p.team, 3.0)
-	float_text(p.pos, "STOLEN!", Color("#9df06a"))
+	var steal_word: String = {"bat": "THWACK!", "racket": "SWAT!"}.get(p.style, "STOLEN!")
+	float_text(p.pos, steal_word, Color("#9df06a"))
+	if p.style == "bat" or p.style == "racket":
+		Sfx.play("bonk", -6.0)
 	burst(q.pos, 5, Color("#f7f4ea"), 50.0, 0.25)
 	Sfx.play("tackle", -4.0)
+
+
+## The kit a team is actually wearing (the away side switches to its alt kit in a mirror match).
+func team_kit(team: int) -> Array:
+	return team_players[team][0].kit
 
 
 func knock(q: Player, dir: Vector2, power: float, stun: float, by_team: int) -> void:
@@ -874,6 +950,8 @@ func _pass(p: Player, lob: bool) -> void:
 	p.charging = false
 	p.facing = to.normalized()
 	stats["passes"][p.team] += 1
+	if p.style == "bat":
+		Sfx.play("bonk", -10.0)
 
 
 ## Through pass: a firm ground ball into the space ahead of a teammate, toward goal.
@@ -969,6 +1047,9 @@ func _shoot(p: Player, style := "") -> void:
 	ball.vz = randf_range(10.0, 50.0) + (65.0 if c > Data.PERFECT_HI else 0.0)
 	ball.shot_kind = 3 if perfect else (2 if c >= 0.4 else 1)
 	Sfx.play("shot" if c >= 0.4 else "kick")
+	if p.style == "bat":
+		Sfx.play("bonk", -6.0)
+		float_text(p.pos + Vector2(0, -12), "CRACK!", Color("#ffe14d"))
 	shake = maxf(shake, 1.0 + c)
 	if style != "STRAIGHT":
 		float_text(p.pos + Vector2(0, -10 if perfect else 0), style + "!", _style_col(style))
@@ -1019,7 +1100,7 @@ func _launch_comet(p: Player, dir: Vector2) -> void:
 	match ball.comet_style:
 		"OVERCLOCK": ball.comet_speed = 480.0
 		"ZIGZAG": ball.comet_speed = 275.0
-		"DIVER": ball.comet_speed = 290.0
+		"DIVER": ball.comet_speed = 320.0
 		"LEAP": ball.comet_speed = 280.0
 		"FONDUE": ball.comet_speed = 255.0
 	ball.vel = dir * ball.comet_speed
@@ -1184,7 +1265,7 @@ func _update_comet(dt: float) -> void:
 			b.z = absf(sin(b.comet_t * 7.0)) * 44.0 * clampf(left / 90.0, 0.0, 1.0)
 			col = Color("#9df06a")
 		"ZIGZAG":
-			b.pos += side * sin(b.comet_t * 13.0) * 34.0 * clampf(left / 110.0, 0.0, 1.0)
+			b.pos += side * sin(b.comet_t * 13.0) * 34.0 * clampf((left - 60.0) / 120.0, 0.0, 1.0)
 			col = Color("#ff7a2f")
 		"OVERCLOCK":
 			col = Color("#59e6f0")
@@ -1206,12 +1287,12 @@ func _update_comet(dt: float) -> void:
 				float_text(q.pos, "STUCK!", Color("#ffd23f"))
 				Sfx.play("spring", -6.0)
 		"DIVER":
-			if left > 70.0:
+			if left > 50.0:
 				b.hidden = true
 				b.z = 0.0
 				col = Color("#a9794f")
 			else:
-				b.z = clampf(left / 70.0, 0.0, 1.0) * 10.0
+				b.z = clampf(left / 50.0, 0.0, 1.0) * 10.0
 				col = Color("#ffcf33")
 	b.vel = b.comet_dir * b.comet_speed
 	# Trail
@@ -1258,14 +1339,18 @@ func _goal_scored(team: int) -> void:
 	add_meter(1 - team, 15.0)
 	item_think = [1.0, 1.0]
 	var td: Dictionary = teams[team]
-	_banner("GOAL!" if not own_goal else "OWN GOAL!", td["kit"][0].lightened(0.25), 2.6, td["name"])
+	var headline := "OWN GOAL!" if own_goal else "GOAL!"
+	if not own_goal and scorer != null and scorer.pname != "":
+		headline = scorer.pname + " SCORES!"   # named players get their own call
+	cel_by = scorer.pname if not own_goal and scorer != null else ""
+	_banner(headline, (team_kit(team)[0] as Color).lightened(0.25), 2.6, td["name"])
 	flash = 0.35
 	shake = 6.0
 	hype = 3.0
 	Sfx.play("goal")
 	Sfx.crowd(true, true)
 	for i in 90:
-		var cc: Color = td["kit"][randi() % 2]
+		var cc: Color = team_kit(team)[randi() % 2]
 		fx.append({"pos": ball.pos + Vector2(randf_range(-8, 8), randf_range(-30, 30)),
 			"vel": Vector2(attack_dir(1 - team) * randf_range(-30, 230), randf_range(-170, 170)),
 			"life": randf_range(0.7, 1.6), "max": 1.6, "col": cc, "size": 2, "grav": 90.0})
@@ -1288,7 +1373,7 @@ func _keeper_shove() -> void:
 		for q: Player in team_players[1 - k.team]:
 			if q.role == Player.Role.KEEPER or q.state == Player.State.STUN or q.z > 4.0:
 				continue
-			if k.pos.distance_to(q.pos) > 13.0:
+			if k.pos.distance_to(q.pos) > (20.0 if k.style == "baby" else 13.0):
 				continue
 			var dir := q.pos - k.pos
 			dir = Vector2(attack_dir(k.team), 0.0) if dir.length() < 0.5 else dir.normalized()
@@ -1348,7 +1433,7 @@ func _apply_frame(fr: Array) -> void:
 func _start_cine() -> void:
 	Celebration.stage(self)
 	cine = true
-	zoom = 2.0
+	zoom = 3.0   # smash zoom; the celebration eases it back to 2x
 	banner_t = 0.0
 	shake = 0.0
 	flash = 0.3
@@ -1449,7 +1534,9 @@ func _update_keepers() -> void:
 			continue
 		if b.hidden or b.z >= Data.BAR:
 			continue
-		var reach := 18.0 if k.state == Player.State.DIVE else 14.0
+		var reach := 20.0 if k.state == Player.State.DIVE else 15.0
+		if k.style == "baby":
+			reach *= 1.45   # a giant baby covers a lot of goal
 		if k.pos.distance_to(b.pos) > reach:
 			continue
 		var enemy_shot := b.shot_kind > 0 and b.shot_team != k.team
@@ -1461,16 +1548,16 @@ func _update_keepers() -> void:
 		var chance := 1.0
 		match b.shot_kind:
 			1: chance = 0.96
-			2: chance = 0.88
-			3: chance = 0.68
-			4: chance = 0.32
+			2: chance = 0.92
+			3: chance = 0.76
+			4: chance = 0.36
 		# Long shots give the keeper time to read them; close-range shots are hard to stop.
 		var dist := b.shot_from.distance_to(Vector2(own_goal_x(k.team), Data.H / 2.0))
 		var range_bonus := clampf((dist - 140.0) / 260.0, -0.15, 1.0) * (0.18 if b.shot_kind == 4 else 0.38)
 		# Every save tires the keeper a little, so scoring gets slightly easier as the match goes on.
-		var fatigue := minf(0.3, float(stats["saves"][k.team]) * 0.035)
-		var caught_out := 0.1 if b.one_timer else 0.0
-		chance = clampf(chance * float(skill[k.team]["keeper"]) + range_bonus - fatigue - caught_out, 0.0, 0.97)
+		var fatigue := minf(0.25, float(stats["saves"][k.team]) * 0.03)
+		var caught_out := 0.07 if b.one_timer else 0.0
+		chance = clampf(chance * float(skill[k.team]["keeper"]) + range_bonus - fatigue - caught_out, 0.0, 0.98)
 		if randf() > chance:
 			b.beaten.append(k)
 			continue
@@ -1791,6 +1878,13 @@ func _update_fx(dt: float) -> void:
 		f["pos"] += f["vel"] * dt
 		if f.has("grav"):
 			f["vel"] += Vector2(0.0, f["grav"]) * dt
+		if f.has("flut"):
+			# Paper drifts: air drag caps the fall and it sways side to side.
+			var v: Vector2 = f["vel"]
+			v.x = lerpf(v.x, sin(float(f["flut"]) + float(f["life"]) * 6.0) * 22.0, 2.0 * dt)
+			if v.y > 38.0:
+				v.y = lerpf(v.y, 38.0, 4.0 * dt)
+			f["vel"] = v
 	for i in range(floaters.size() - 1, -1, -1):
 		var t: Dictionary = floaters[i]
 		t["t"] -= dt
@@ -1847,9 +1941,23 @@ func _draw_world() -> void:
 
 	# Nets go under everything.
 	var my := Data.H / 2.0 - Data.MOUTH
-	var net := Art.net()
-	draw_texture(net, Vector2(-Data.NET, my))
-	draw_texture(net, Vector2(Data.W, my))
+	var mh := Data.MOUTH * 2.0
+	var bar := float(Data.BAR)
+	for side in 2:
+		# Floor netting, roof netting raised to crossbar height, then the frame.
+		var net := Art.net(side == 1)
+		var nx := -Data.NET if side == 0 else Data.W
+		draw_texture(net, Vector2(nx, my))
+		draw_texture(net, Vector2(nx, my - bar), Color(1, 1, 1, 0.4))
+		var rail := Color(0.78, 0.8, 0.88, 0.85)
+		for y: float in [my, my - bar, my + mh, my + mh - bar]:
+			draw_rect(Rect2(nx, y - 1.0, Data.NET, 1.0), rail)
+		var back := -Data.NET if side == 0 else Data.W + Data.NET - 1.0
+		draw_rect(Rect2(back, my - bar, 1.0, mh + bar), rail.darkened(0.25))
+		var gx := -2.0 if side == 0 else Data.W - 1.0
+		draw_rect(Rect2(gx - 1.0, my - bar - 2.0, 5.0, mh + bar + 3.0), Art.OUTLINE)
+		draw_rect(Rect2(gx, my - bar - 1.0, 3.0, mh + bar + 1.0), Color("#f7f4ea"))
+		draw_rect(Rect2(gx + 2.0, my - bar - 1.0, 1.0, mh + bar + 1.0), Color("#c9c6d6"))
 
 	for i in bumpers.size():
 		var v: Vector3 = bumpers[i]
@@ -1861,11 +1969,16 @@ func _draw_world() -> void:
 		var ptex := Art.spring_pad(pad["sprung"] > 0.0)
 		draw_texture(ptex, (pad["pos"] as Vector2) - Vector2(6, ptex.get_height() - 3))
 
+	if cine:
+		Celebration.draw_back(self)
 	# Shadows
 	for p: Player in players:
 		if cine and not cel_crew.has(p):
 			continue
-		draw_texture(Art.shadow(14), (p.pos - Vector2(7, 2)).floor())
+		if p.style == "baby":
+			draw_texture(Art.shadow(26), (p.pos - Vector2(13, 4)).floor())
+		else:
+			draw_texture(Art.shadow(14), (p.pos - Vector2(7, 2)).floor())
 	for team in 2:
 		if humans[team].is_empty() or cine:
 			continue
@@ -1909,6 +2022,8 @@ func _draw_world() -> void:
 			3:
 				draw_texture(Art.ball(int(ball.spin)), (ball.pos - Vector2(4, 7 + ball.z)).floor())
 
+	if cine:
+		Celebration.draw_front(self)
 	# Goal frames in front of the actors
 	var post := Color("#f7f7f2")
 	for side in 2:
@@ -1922,6 +2037,12 @@ func _draw_world() -> void:
 		var sz: int = f["size"]
 		var c: Color = f["col"]
 		c.a = clampf(float(f["life"]) / float(f["max"]) * 1.6, 0.0, 1.0)
+		if f.has("flut"):
+			# Confetti tumbles: a wide strip, a thin edge, then the dark back side.
+			var ph := int((float(f["flut"]) + float(f["life"]) * 14.0)) % 4
+			var fs: Vector2 = [Vector2(3, 1), Vector2(2, 2), Vector2(1, 2), Vector2(2, 2)][ph]
+			draw_rect(Rect2((f["pos"] as Vector2).floor(), fs), c if ph != 3 else c.darkened(0.35))
+			continue
 		draw_rect(Rect2((f["pos"] as Vector2).floor(), Vector2(sz, sz)), c)
 
 	for pl: Player in players:
@@ -1949,9 +2070,16 @@ func _draw_player(p: Player) -> void:
 	match p.state:
 		Player.State.SLIDE:
 			pose = "slide0" if p.st > 0.34 else "slide1"
+			match p.style:
+				"bat": pose = "swing"
+				"racket": pose = "dive"
+				"brawler": pose = "dive" if p.z > 0.5 else "down"
 			f = "right" if p.facing.x >= 0.0 else "left"
 		Player.State.RECOVER when p.slid:
 			pose = "slide0"
+			match p.style:
+				"bat": pose = "idle"
+				"racket", "brawler": pose = "down"
 			f = "right" if p.facing.x >= 0.0 else "left"
 		Player.State.DIVE:
 			pose = "dive"
@@ -1970,6 +2098,12 @@ func _draw_player(p: Player) -> void:
 		_:
 			if p.kick_t > 0.0 or p.state == Player.State.CHECK:
 				pose = "kick"
+				if p.style == "bat":
+					pose = "swing"
+				elif p.state == Player.State.CHECK and p.style == "racket":
+					pose = "swat"
+				elif p.state == Player.State.CHECK and p.style == "brawler":
+					pose = "punch"
 				if f == "front" or f == "back":
 					f = "right" if p.facing.x >= 0.0 else "left"
 			elif p.vel.length() > 12.0:
@@ -1996,7 +2130,14 @@ func _draw_player(p: Player) -> void:
 		draw_rect(Rect2((base + back * (7.0 + fl)).floor() - Vector2(1, 3), Vector2(3, 3)), Color("#e8413c"))
 		draw_rect(Rect2((base + back * (4.0 + fl * 0.5)).floor() - Vector2(2, 4), Vector2(4, 4)), Color("#ff8a2a"))
 		draw_rect(Rect2(base - Vector2(2, 4), Vector2(4, 3)), Color("#ffe14d"))
-	draw_texture(tex, (p.pos - Vector2(12, 22 + p.z)).floor(), mod)
+	if p.style == "baby":
+		# The giant baby is drawn at double size.
+		draw_texture_rect(tex, Rect2((p.pos - Vector2(24, 44 + p.z)).floor(), Vector2(48, 48)), false, mod)
+	else:
+		var bob := 0.0
+		if p.style == "racket" and pose.begins_with("run"):
+			bob = floorf(absf(sin(p.anim * 0.22)) * 4.0)   # goofy bouncing run
+		draw_texture(tex, (p.pos - Vector2(12, 22 + p.z + bob)).floor(), mod)
 	if p.state == Player.State.STUN and not p.frozen:
 		var ang := time_s * 9.0
 		for i in 3:
@@ -2042,21 +2183,30 @@ func _draw_hud() -> void:
 	if cine:
 		_draw_cine_hud()
 		return
-	# Score bar
-	draw_rect(Rect2(0, 0, vw, 13), Color(0.06, 0.05, 0.1, 0.82))
+	# Scoreboard: kit chips, short names and a big score, with the clock tab below.
 	var t0: Dictionary = teams[0]
 	var t1: Dictionary = teams[1]
-	draw_rect(Rect2(4, 3, 7, 7), t0["kit"][0])
-	var kit1: Array = team_players[1][0].kit
-	draw_rect(Rect2(vw - 11, 3, 7, 7), kit1[0])
-	Art.text(self, Vector2(14, 3), t0["name"], Color.WHITE)
-	var rname: String = t1["name"]
-	Art.text(self, Vector2(vw - 14 - Art.text_width(rname), 3), rname, Color.WHITE)
-	Art.text_c(self, vw / 2.0, 3, "%d - %d" % [score[0], score[1]], Color("#ffe14d"))
+	var kit0: Array = team_kit(0)
+	var kit1: Array = team_kit(1)
+	var score_s := "%d-%d" % [score[0], score[1]]
+	var bw := Art.text_width(score_s, 2) + 96.0
+	var bx := floorf(vw / 2.0 - bw / 2.0)
+	Art.panel(self, Rect2(bx, 2, bw, 20))
+	for side in 2:
+		var kit: Array = kit0 if side == 0 else kit1
+		var chip_x := bx + 4.0 if side == 0 else bx + bw - 10.0
+		draw_rect(Rect2(chip_x - 1.0, 5, 8, 14), Art.OUTLINE)
+		draw_rect(Rect2(chip_x, 6, 6, 12), kit[0])
+		draw_rect(Rect2(chip_x, 12, 6, 2), kit[1])
+		var short: String = (t0 if side == 0 else t1)["short"]
+		var nx := bx + 14.0 if side == 0 else bx + bw - 14.0 - Art.text_width(short)
+		Art.text(self, Vector2(nx, 8), short, Color.WHITE)
+	Art.text_c(self, vw / 2.0, 5, score_s, Color("#ffe14d"), 2)
 	var clock_s := "SUDDEN BONK" if overtime else "%d:%02d" % [int(ceilf(clock)) / 60, int(ceilf(clock)) % 60]
 	var clock_col := Color("#ff8a8a") if overtime or clock < 20.0 else Color.WHITE
-	draw_rect(Rect2(vw / 2.0 - Art.text_width(clock_s) / 2.0 - 3, 13, Art.text_width(clock_s) + 6, 10), Color(0.06, 0.05, 0.1, 0.82))
-	Art.text_c(self, vw / 2.0, 14, clock_s, clock_col)
+	var cw := Art.text_width(clock_s) + 10.0
+	Art.panel(self, Rect2(floorf(vw / 2.0 - cw / 2.0), 23, cw, 11))
+	Art.text_c(self, vw / 2.0, 25, clock_s, clock_col)
 
 	_draw_meter(0, 4.0)
 	_draw_meter(1, vw - 4.0 - 104.0 - (26.0 if touch_hints else 0.0))
@@ -2065,7 +2215,10 @@ func _draw_hud() -> void:
 	if banner_t > 0.0 and banner != "":
 		var sc := 3 if banner.length() < 11 else 2
 		var y := floorf(vh * 0.34)
-		draw_rect(Rect2(0, y - 8, vw, 24 + 8 * sc + (10 if banner2 != "" else 0)), Color(0.05, 0.04, 0.09, 0.6))
+		var band := Rect2(0, y - 8, vw, 24 + 8 * sc + (10 if banner2 != "" else 0))
+		draw_rect(band, Color(0.05, 0.04, 0.09, 0.72))
+		draw_rect(Rect2(0, band.position.y, vw, 2), banner_col)
+		draw_rect(Rect2(0, band.end.y - 2, vw, 2), banner_col)
 		Art.text_c(self, vw / 2.0, y, banner, banner_col, sc)
 		if banner2 != "":
 			Art.text_c(self, vw / 2.0, y + 8 * sc + 4, banner2, Color.WHITE)
@@ -2078,17 +2231,16 @@ func _draw_hud() -> void:
 		Art.text_c(self, vw / 2.0, vh - 60, "HOLD SPACE SPRINT   FULL SPARK: HOLD K   U ITEM", Color("#fff4c2"))
 
 	if phase == Phase.REPLAY:
-		draw_rect(Rect2(0, 13, vw, 3), Color(0, 0, 0, 0.6))
 		if int(time_s * 2.5) % 2 == 0:
-			draw_circle(Vector2(10, 33), 3.0, Color("#ff3b3b"))
-		Art.text(self, Vector2(16, 29), "REPLAY", Color.WHITE)
+			draw_circle(Vector2(10, 43), 3.0, Color("#ff3b3b"))
+		Art.text(self, Vector2(16, 39), "REPLAY", Color.WHITE)
 	if phase == Phase.REPLAY and cut_t > 0.0:
 		# Cut to a REPLAY card that wipes off to the right.
 		var p := 1.0 - cut_t / CUT_LEN
 		var x := floorf(vw * maxf(0.0, (p - 0.45) / 0.55) ** 2)
 		draw_rect(Rect2(x, 0, vw, vh), Color("#14101f"))
 		draw_rect(Rect2(x, 0, 3, vh), Color.WHITE)
-		var kit: Color = teams[cel_team]["kit"][0]
+		var kit: Color = team_kit(cel_team)[0]
 		draw_rect(Rect2(x, vh / 2.0 - 22.0, vw, 44), kit.darkened(0.35))
 		Art.text_c(self, x + vw / 2.0, vh / 2.0 - 12.0, "REPLAY", Color.WHITE, 3)
 	if cutscene():
@@ -2108,24 +2260,85 @@ func _draw_hud() -> void:
 
 func _draw_cine_hud() -> void:
 	var td: Dictionary = teams[cel_team]
-	var kit: Array = td["kit"]
+	var kit: Array = team_kit(cel_team)
+	var k0: Color = kit[0]
+	var k1: Color = kit[1]
+	# Vignette pulls the eye to the middle.
+	var vg := Color(0.04, 0.02, 0.08, 0.55)
+	var clear := Color(vg, 0.0)
+	var edge := 70.0
+	draw_polygon(PackedVector2Array([Vector2(0, 0), Vector2(edge, 0), Vector2(edge, vh), Vector2(0, vh)]), PackedColorArray([vg, clear, clear, vg]))
+	draw_polygon(PackedVector2Array([Vector2(vw - edge, 0), Vector2(vw, 0), Vector2(vw, vh), Vector2(vw - edge, vh)]), PackedColorArray([clear, vg, vg, clear]))
 	var bar := floorf(32.0 * clampf(cel_time * 5.0, 0.0, 1.0))
-	draw_rect(Rect2(0, 0, vw, bar), Color.BLACK)
-	draw_rect(Rect2(0, vh - bar, vw, bar), Color.BLACK)
+	draw_rect(Rect2(0, 0, vw, bar), Color("#0c0814"))
+	draw_rect(Rect2(0, vh - bar, vw, bar), Color("#0c0814"))
+	draw_rect(Rect2(0, bar, vw, 2), k0)
+	draw_rect(Rect2(0, bar + 2, vw, 1), Color(k1, 0.8))
+	draw_rect(Rect2(0, vh - bar - 2, vw, 2), k0)
+	draw_rect(Rect2(0, vh - bar - 3, vw, 1), Color(k1, 0.8))
 	if bar >= 32.0:
-		# Name card: team and score up top, the celebration's name below.
-		draw_rect(Rect2(8, 12, 8, 8), kit[0])
-		draw_rect(Rect2(10, 14, 4, 4), kit[1])
-		Art.text(self, Vector2(20, 13), td["name"], Color.WHITE)
-		var sc := "%d - %d" % [score[0], score[1]]
-		Art.text(self, Vector2(vw - 8 - Art.text_width(sc), 13), sc, Color("#ffe14d"))
+		# Name card: crest, team and score up top.
+		var nw := Art.text_width(td["name"]) + 30.0
+		var star_name := cel_by
+		Art.panel(self, Rect2(6, 6, nw, 19), k0, 0.95)
+		draw_rect(Rect2(10, 10, 11, 11), Art.OUTLINE)
+		draw_rect(Rect2(11, 11, 9, 9), k0)
+		draw_rect(Rect2(13, 13, 5, 5), k1)
+		Art.text(self, Vector2(25, 12), td["name"], Color.WHITE)
+		if star_name != "":
+			Art.text(self, Vector2(nw + 14, 12), "GOAL BY " + star_name, Color("#ffe14d"))
+		var sc := "%d-%d" % [score[0], score[1]]
+		var sw := Art.text_width(sc, 2)
+		Art.panel(self, Rect2(vw - sw - 18, 5, sw + 12, 21), Color("#ffe14d"), 0.95)
+		Art.text(self, Vector2(vw - sw - 12, 8), sc, Color("#ffe14d"), 2)
+		# The celebration's name on a slanted band that slides in.
 		var reveal := clampf((cel_time - 0.35) * 3.0, 0.0, 1.0)
 		if reveal > 0.0:
 			var name := String(cel[0])
-			draw_rect(Rect2(0, vh - 31, floorf(vw * reveal), 2), kit[0])
-			Art.text_c(self, vw / 2.0, vh - 24, name, Color(1, 1, 1, reveal), 2)
+			var bw := Art.text_width(name, 2) + 40.0
+			var cx := vw / 2.0
+			var x0 := cx - bw / 2.0 - (1.0 - reveal) * vw
+			var y0 := vh - 29.0
+			var band := PackedVector2Array([Vector2(x0 + 8, y0), Vector2(x0 + bw + 8, y0), Vector2(x0 + bw - 8, y0 + 22), Vector2(x0 - 8, y0 + 22)])
+			var ol := PackedVector2Array([Vector2(x0 + 7, y0 - 1), Vector2(x0 + bw + 10, y0 - 1), Vector2(x0 + bw - 7, y0 + 23), Vector2(x0 - 10, y0 + 23)])
+			draw_colored_polygon(ol, Art.OUTLINE)
+			draw_colored_polygon(band, k0.darkened(0.25))
+			draw_rect(Rect2(x0 + 6, y0, bw, 2), k0.lightened(0.3))
+			draw_rect(Rect2(x0 - 7, y0 + 20, bw, 2), k1)
+			var shine := fmod(cel_time * 0.7, 1.0) * (bw + 60.0) - 30.0
+			draw_colored_polygon(PackedVector2Array([Vector2(x0 + shine, y0), Vector2(x0 + shine + 8, y0), Vector2(x0 + shine, y0 + 22), Vector2(x0 + shine - 8, y0 + 22)]), Color(1, 1, 1, 0.18))
+			Art.text_c(self, x0 + bw / 2.0, y0 + 3, name, Color.WHITE, 2)
 		var hint := "TAP TO SKIP" if touch_hints else "J TO SKIP"
-		Art.text(self, Vector2(vw - 6 - Art.text_width(hint), vh - 9), hint, Color(1, 1, 1, 0.45))
+		Art.text(self, Vector2(vw - 6 - Art.text_width(hint), vh - 9), hint, Color(1, 1, 1, 0.4))
+	if cel_finish:
+		# The team name slams in on a slanted banner over the freeze-frame.
+		var k := clampf((cel_time - (Celebration.LENGTH - Celebration.FINISH)) * 7.0, 0.0, 1.0)
+		var ox := floorf((1.0 - k) * vw)
+		var y := floorf(vh * 0.6)
+		var sl := 14.0
+		draw_colored_polygon(PackedVector2Array([Vector2(ox - 20, y - 9 + sl), Vector2(ox + vw + 20, y - 9 - sl * 0.2),
+			Vector2(ox + vw + 20, y + 31 - sl * 0.2), Vector2(ox - 20, y + 31 + sl)]), Art.OUTLINE)
+		draw_colored_polygon(PackedVector2Array([Vector2(ox - 20, y - 6 + sl), Vector2(ox + vw + 20, y - 6 - sl * 0.2),
+			Vector2(ox + vw + 20, y + 28 - sl * 0.2), Vector2(ox - 20, y + 28 + sl)]), k0.darkened(0.15))
+		draw_line(Vector2(ox - 20, y - 5 + sl), Vector2(ox + vw + 20, y - 5 - sl * 0.2), k1, 3.0)
+		draw_line(Vector2(ox - 20, y + 27 + sl), Vector2(ox + vw + 20, y + 27 - sl * 0.2), k1, 3.0)
+		var t3 := cel_time - (Celebration.LENGTH - Celebration.FINISH)
+		var sh := ox + t3 * vw * 1.6 - 60.0
+		draw_colored_polygon(PackedVector2Array([Vector2(sh, y - 6), Vector2(sh + 22, y - 6), Vector2(sh + 6, y + 32), Vector2(sh - 16, y + 32)]), Color(1, 1, 1, 0.22))
+		var slam := String(td["name"]) + "!"
+		var sx := ox + vw / 2.0
+		var ty := y + 2 + sl * 0.4
+		for o: Vector2 in [Vector2(-2, 0), Vector2(2, 0), Vector2(0, -2), Vector2(0, 2), Vector2(3, 3)]:
+			Art.text_c(self, sx + o.x, ty + o.y, slam, Art.OUTLINE, 3, false)
+		Art.text_c(self, sx, ty, slam, Color.WHITE, 3, false)
+		var tw := Art.text_width(slam, 3) / 2.0
+		for side: float in [-1.0, 1.0]:
+			var sp := Vector2(sx + side * (tw + 16.0), ty + 10)
+			var spin := cel_time * 6.0 * side
+			for i in 4:
+				var ang := spin + i * PI / 2.0
+				draw_line(sp, sp + Vector2(cos(ang), sin(ang)) * 7.0, Color("#ffe14d"), 2.0)
+			draw_rect(Rect2(sp - Vector2(2, 2), Vector2(4, 4)), Color.WHITE)
 	if flash > 0.0:
 		draw_rect(Rect2(0, 0, vw, vh), Color(1, 1, 1, clampf(flash, 0.0, 0.5)))
 
@@ -2137,18 +2350,23 @@ func _draw_meter(team: int, x: float) -> void:
 	var box := x if team == 0 else x + 104.0 - 18.0
 	var mx := x + 20.0 if team == 0 else x
 	if touch_hints:
-		draw_rect(Rect2(x - 3.0, y - 12.0, 110.0, 23.0), Color(0.06, 0.05, 0.1, 0.72))
+		Art.panel(self, Rect2(x - 3.0, y - 12.0, 110.0, 23.0), Color(0, 0, 0, 0), 0.75)
 	# Item slot
-	draw_rect(Rect2(box, y - 10.0, 18, 18), Color("#1a1423"))
-	draw_rect(Rect2(box + 1.0, y - 9.0, 16, 16), Color("#3b3550"))
+	Art.panel(self, Rect2(box, y - 10.0, 18, 18), team_kit(team)[0])
 	if item[team] != Data.Item.NONE:
 		draw_texture(Art.item_icon(item[team]), Vector2(box + 4.0, y - 6.0))
 	# Spark bar
-	draw_rect(Rect2(mx, y, w + 2.0, 8), Color("#1a1423"))
+	draw_rect(Rect2(mx - 1.0, y - 1.0, w + 4.0, 10), Art.OUTLINE)
+	draw_rect(Rect2(mx, y, w + 2.0, 8), Color("#2a2438"))
 	var col := Color("#ffb03a")
 	if full:
 		col = Color("#fff4c2") if int(time_s * 9.0) % 2 == 0 else Color("#ff7a2f")
-	draw_rect(Rect2(mx + 1.0, y + 1.0, w * meter[team] / 100.0, 6), col)
+	var fill: float = w * meter[team] / 100.0
+	draw_rect(Rect2(mx + 1.0, y + 1.0, fill, 6), col)
+	draw_rect(Rect2(mx + 1.0, y + 1.0, fill, 1), col.lightened(0.45))
+	draw_rect(Rect2(mx + 1.0, y + 6.0, fill, 1), col.darkened(0.3))
+	for q in range(1, 4):
+		draw_rect(Rect2(mx + 1.0 + w * q / 4.0, y + 1.0, 1, 6), Color(0, 0, 0, 0.35))
 	Art.text(self, Vector2(mx, y - 10.0), "COMET!" if full else "SPARK", col if full else Color("#d8d4e8"))
 
 
@@ -2157,9 +2375,12 @@ func _draw_minimap() -> void:
 	var mh := 42.0
 	var at := Vector2(floorf(vw / 2.0 - mw / 2.0), vh - mh - 3.0)
 	var sc := Vector2(mw / Data.W, mh / Data.H)
-	var line := Color(1, 1, 1, 0.6)
-	draw_rect(Rect2(at - Vector2(5, 2), Vector2(mw + 10.0, mh + 4.0)), Color(0.05, 0.04, 0.09, 0.85))
-	draw_rect(Rect2(at, Vector2(mw, mh)), Color(0.2, 0.45, 0.26, 0.9))
+	var ar: Dictionary = Data.ARENAS[arena]
+	var line := Color(ar["line"], 0.65)
+	Art.panel(self, Rect2(at - Vector2(5, 3), Vector2(mw + 10.0, mh + 6.0)))
+	draw_rect(Rect2(at, Vector2(mw, mh)), (ar["grass"][0] as Color).darkened(0.1))
+	for k in range(1, 10, 2):
+		draw_rect(Rect2(at.x + k * mw / 10.0, at.y, mw / 10.0, mh), Color(1, 1, 1, 0.04))
 	# Touchline, halfway line, centre circle, penalty boxes, six-yard boxes and goals.
 	draw_rect(Rect2(at, Vector2(mw, mh)), line, false, 1.0)
 	draw_line(at + Vector2(mw / 2.0, 0), at + Vector2(mw / 2.0, mh), line, 1.0)
