@@ -1930,6 +1930,7 @@ func _draw() -> void:
 	draw_set_transform(-off * zoom, 0.0, Vector2(zoom, zoom))
 	_draw_world()
 	draw_set_transform(Vector2.ZERO)
+	draw_texture(Art.vignette(int(vw), int(vh)), Vector2.ZERO)
 	_draw_hud()
 
 
@@ -2020,6 +2021,15 @@ func _draw_world() -> void:
 					mod = Color(2.0, 0.7, 0.5)
 				draw_texture(ic, ((sd["pos"] as Vector2) - Vector2(5, 8 + sd["z"])).floor(), mod)
 			3:
+				var spd := ball.vel.length()
+				if spd > 200.0 and ball.holder == null:
+					# Speed streak: fading puffs strung out behind a hard-hit ball.
+					var back := -ball.vel / spd
+					var tc := Color("#fff4c2") if not ball.comet else Color("#ffb03a")
+					for k in range(1, 5):
+						var tp := ball.pos + back * (k * 5.0 * spd / 300.0) - Vector2(0, 3 + ball.z)
+						var sz := 4.0 - k * 0.7
+						draw_rect(Rect2((tp - Vector2(sz, sz) / 2.0).floor(), Vector2(sz, sz).ceil()), Color(tc, 0.55 - k * 0.12))
 				draw_texture(Art.ball(int(ball.spin)), (ball.pos - Vector2(4, 7 + ball.z)).floor())
 
 	if cine:
@@ -2350,7 +2360,7 @@ func _draw_meter(team: int, x: float) -> void:
 	var box := x if team == 0 else x + 104.0 - 18.0
 	var mx := x + 20.0 if team == 0 else x
 	if touch_hints:
-		Art.panel(self, Rect2(x - 3.0, y - 12.0, 110.0, 23.0), Color(0, 0, 0, 0), 0.75)
+		Art.panel(self, Rect2(x - 3.0, y - 12.0, 110.0, 23.0), Color(0, 0, 0, 0), 0.55)
 	# Item slot
 	Art.panel(self, Rect2(box, y - 10.0, 18, 18), team_kit(team)[0])
 	if item[team] != Data.Item.NONE:
@@ -2377,8 +2387,8 @@ func _draw_minimap() -> void:
 	var sc := Vector2(mw / Data.W, mh / Data.H)
 	var ar: Dictionary = Data.ARENAS[arena]
 	var line := Color(ar["line"], 0.65)
-	Art.panel(self, Rect2(at - Vector2(5, 3), Vector2(mw + 10.0, mh + 6.0)))
-	draw_rect(Rect2(at, Vector2(mw, mh)), (ar["grass"][0] as Color).darkened(0.1))
+	Art.panel(self, Rect2(at - Vector2(5, 3), Vector2(mw + 10.0, mh + 6.0)), Color(0, 0, 0, 0), 0.6)
+	draw_rect(Rect2(at, Vector2(mw, mh)), Color((ar["grass"][0] as Color).darkened(0.1), 0.7))
 	for k in range(1, 10, 2):
 		draw_rect(Rect2(at.x + k * mw / 10.0, at.y, mw / 10.0, mh), Color(1, 1, 1, 0.04))
 	# Touchline, halfway line, centre circle, penalty boxes, six-yard boxes and goals.
@@ -2392,13 +2402,17 @@ func _draw_minimap() -> void:
 		draw_rect(Rect2(at + Vector2(sx, Data.H / 2.0 - 68.0) * sc, Vector2(40.0, 136.0) * sc), line, false, 1.0)
 		var gx := at.x - 3.0 if side == 0 else at.x + mw
 		draw_rect(Rect2(gx, at.y + (Data.H / 2.0 - Data.MOUTH) * sc.y, 3.0, Data.MOUTH * 2.0 * sc.y), Color(1, 1, 1, 0.85))
-	var red := Color("#ff4a3d")
-	var blue := Color("#3d8bff")
+	# Dots in each side's own kit colour, outlined so they read on any turf.
+	var dot := [team_kit(0)[0] as Color, team_kit(1)[0] as Color]
+	var c0: Color = dot[0]
+	var c1: Color = dot[1]
+	if Vector3(c0.r - c1.r, c0.g - c1.g, c0.b - c1.b).length() < 0.4:
+		dot[1] = Color("#7df0ff")   # kits too alike to tell apart at this size
 	for p: Player in players:
 		var pt := (at + p.pos * sc).floor()
-		if active[p.team] == p and humans[p.team].size() > 0:
-			draw_rect(Rect2(pt - Vector2.ONE, Vector2(4, 4)), Color.WHITE)
-		draw_rect(Rect2(pt, Vector2(2, 2)), red if p.team == 0 else blue)
+		var ring := Color.WHITE if active[p.team] == p and humans[p.team].size() > 0 else Art.OUTLINE
+		draw_rect(Rect2(pt - Vector2.ONE, Vector2(4, 4)), ring)
+		draw_rect(Rect2(pt, Vector2(2, 2)), dot[p.team])
 	var bp := (at + ball.pos * sc).floor()
 	draw_rect(Rect2(bp - Vector2.ONE, Vector2(4, 4)), Color("#1a1423"))
 	draw_rect(Rect2(bp, Vector2(2, 2)), Color.WHITE)

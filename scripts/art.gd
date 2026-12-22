@@ -892,6 +892,79 @@ static func net(flip := false) -> ImageTexture:
 
 # ---------------------------------------------------------------- arena
 
+## Arena flavour painted into the turf, then a soft floodlit pool over the middle.
+static func _pitch_details(img: Image, a: Dictionary, mx: int, top: int, W: int, H: int, idx: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 404 + idx
+	var line: Color = a["line"]
+	match a["name"]:
+		"MOSSY YARD":
+			# Clover clumps and the odd daisy.
+			for n in 90:
+				var x := mx + rng.randi_range(4, W - 6)
+				var y := top + rng.randi_range(4, H - 6)
+				var g := (a["grass"][0] as Color).darkened(0.18)
+				img.fill_rect(Rect2i(x, y, 2, 1), g)
+				img.fill_rect(Rect2i(x + 1, y - 1, 1, 3), g)
+				if rng.randf() < 0.35:
+					img.set_pixel(x + 3, y - 2, Color("#f7f4ea"))
+					img.set_pixel(x + 3, y - 1, Color("#ffd23f") if rng.randf() < 0.5 else Color("#f7f4ea"))
+		"NEON DOCK":
+			# A faint glowing court grid under the paint.
+			var grid := Color(line, 0.07)
+			for gx in range(19, W, 38):
+				img.fill_rect(Rect2i(mx + gx, top, 1, H), grid)
+			for gy in range(20, H, 40):
+				img.fill_rect(Rect2i(mx, top + gy, W, 1), grid)
+			for n in 40:
+				var x := mx + 19 + 38 * rng.randi_range(0, W / 38 - 1)
+				var y := top + 20 + 40 * rng.randi_range(0, H / 40 - 1)
+				img.fill_rect(Rect2i(x - 1, y - 1, 3, 3), Color(line, 0.12))
+				img.set_pixel(x, y, Color(line, 0.35))
+		"FURNACE FLATS":
+			# Baked cracks with embers glowing in a few of them.
+			var crack := (a["grass"][0] as Color).darkened(0.35)
+			for n in 34:
+				var x := float(mx + rng.randi_range(10, W - 10))
+				var y := float(top + rng.randi_range(10, H - 10))
+				var ang := rng.randf() * TAU
+				for step in rng.randi_range(6, 14):
+					ang += rng.randf_range(-0.8, 0.8)
+					x = clampf(x + cos(ang) * 2.0, mx + 2, mx + W - 3)
+					y = clampf(y + sin(ang) * 2.0, top + 2, top + H - 3)
+					img.set_pixel(int(x), int(y), crack)
+					img.set_pixel(int(x) + 1, int(y), crack.lightened(0.1))
+				if rng.randf() < 0.4:
+					img.set_pixel(int(x), int(y), Color("#ff7a2f"))
+					img.set_pixel(int(x), int(y) - 1, Color("#ffd23f"))
+	# Floodlights: built small and stretched so the pool of light is smooth.
+	var lw := W / 8
+	var lh := H / 8
+	var light := Image.create_empty(lw, lh, false, Image.FORMAT_RGBA8)
+	for y in lh:
+		for x in lw:
+			var d := Vector2((x + 0.5) / lw * 2.0 - 1.0, (y + 0.5) / lh * 2.0 - 1.0).length()
+			light.set_pixel(x, y, Color(1, 1, 0.92, 0.09 * clampf(1.0 - d, 0.0, 1.0)))
+	light.resize(W, H, Image.INTERPOLATE_BILINEAR)
+	img.blend_rect(light, Rect2i(0, 0, W, H), Vector2i(mx, top))
+
+
+## Darkened screen corners, cached per screen size.
+static func vignette(w: int, h: int) -> ImageTexture:
+	var key := "vig%dx%d" % [w, h]
+	if _cache.has(key):
+		return _cache[key]
+	var img := Image.create_empty(32, 18, false, Image.FORMAT_RGBA8)
+	for y in 18:
+		for x in 32:
+			var d := Vector2((x + 0.5) / 16.0 - 1.0, (y + 0.5) / 9.0 - 1.0).length()
+			img.set_pixel(x, y, Color(0.03, 0.02, 0.08, 0.32 * clampf((d - 0.7) / 0.7, 0.0, 1.0)))
+	img.resize(w, h, Image.INTERPOLATE_BILINEAR)
+	var tex := ImageTexture.create_from_image(img)
+	_cache[key] = tex
+	return tex
+
+
 static func pitch(idx: int) -> ImageTexture:
 	var key := "pitch%d" % idx
 	if _cache.has(key):
@@ -907,16 +980,14 @@ static func pitch(idx: int) -> ImageTexture:
 	var wall: Color = a["wall"]
 	var wall2: Color = a["wall2"]
 	img.fill(wall2)
-	# Mown stripes, cut across in a checkerboard.
+	# Mown stripes running goal to goal, with a soft one-pixel edge where they meet.
 	var grass: Array = a["grass"]
-	var sw := 76
-	var bh := 50
+	var sw := 38
 	for sx in range(0, W, sw):
-		for by in range(0, H, bh):
-			var c: Color = grass[(sx / sw) % 2]
-			if (by / bh) % 2 == 1:
-				c = c.lightened(0.04)
-			img.fill_rect(Rect2i(mx + sx, top + by, mini(sw, W - sx), mini(bh, H - by)), c)
+		var c: Color = grass[(sx / sw) % 2]
+		img.fill_rect(Rect2i(mx + sx, top, mini(sw, W - sx), H), c)
+		if sx > 0:
+			img.fill_rect(Rect2i(mx + sx, top, 1, H), (grass[0] as Color).lerp(grass[1], 0.5))
 	# Grain: tiles of blades and flecks blended over the turf.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 77 + idx
@@ -940,6 +1011,7 @@ static func pitch(idx: int) -> ImageTexture:
 	for ty in range(0, H, 64):
 		for tx in range(0, W, 64):
 			img.blend_rect(tiles[rng.randi() % 3], Rect2i(0, 0, mini(64, W - tx), mini(64, H - ty)), Vector2i(mx + tx, top + ty))
+	_pitch_details(img, a, mx, top, W, H, idx)
 	# Markings, painted on their own layer and blended in slightly see-through.
 	var ln := Color(a["line"], 0.88)
 	var lines := Image.create_empty(iw, ih, false, Image.FORMAT_RGBA8)
