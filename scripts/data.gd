@@ -80,7 +80,7 @@ static var TEAMS: Array = [
 		"gk": [Color("#9fd8ff"), Color("#ffffff")],
 		"speed": 1.04, "power": 1.04, "tackle": 1.04,
 		"squad": [
-			{"name": "LINAEA", "species": "girl", "style": "", "speed": 1.22, "power": 1.25, "tackle": 1.15},
+			{"name": "LINNAEA", "species": "girl", "style": "", "speed": 1.22, "power": 1.25, "tackle": 1.15},
 			{"name": "LIAM", "species": "batboy", "style": "bat", "speed": 1.0, "power": 1.12, "tackle": 1.05},
 			{"name": "JACE", "species": "goofy", "style": "racket", "speed": 1.08, "power": 0.95, "tackle": 1.0},
 			{"name": "JARED", "species": "brawler", "style": "brawler", "speed": 0.98, "power": 1.0, "tackle": 1.25},

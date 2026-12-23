@@ -382,13 +382,13 @@ func _test_backyard_kids() -> void:
 	var names: Array = []
 	for p: Player in squad:
 		names.append(p.pname)
-	_check(names == ["LINAEA", "LIAM", "JACE", "JARED", "BIG BABY"], "the kids have their names %s" % str(names))
+	_check(names == ["LINNAEA", "LIAM", "JACE", "JARED", "BIG BABY"], "the kids have their names %s" % str(names))
 	g._kickoff(0)
 	_run_to_play(g)
 	g.ball.last_touch = girl
 	g._goal_scored(0)
-	_check(g.banner == "LINAEA SCORES!", "a goal by Linaea is called \"LINAEA SCORES!\" (%s)" % g.banner)
-	_check(g.cel_by == "LINAEA", "the cutscene credits Linaea")
+	_check(g.banner == "LINNAEA SCORES!", "a goal by Linnaea is called \"LINNAEA SCORES!\" (%s)" % g.banner)
+	_check(g.cel_by == "LINNAEA", "the cutscene credits Linnaea")
 	Celebration.stage(g)
 	_check(g.cel_crew.has(squad[4]) and g.cel_crew.size() == 5, "Big Baby joins the Kids' celebration")
 	g._kickoff(0)
