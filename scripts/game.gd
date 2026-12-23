@@ -1964,7 +1964,10 @@ func _draw_world() -> void:
 		var v: Vector3 = bumpers[i]
 		var col: Color = a["bumper"]
 		var tex := Art.bumper(int(v.z), Color.WHITE if bump_flash[i] > 0.0 else col)
-		draw_texture(tex, Vector2(v.x - v.z, v.y - v.z))
+		draw_texture(Art.shadow(int(v.z) * 2 + 6), Vector2(v.x - v.z - 1, v.y - v.z / 2.0))
+		# A struck bumper squashes down into its housing for a moment.
+		var sink := 3.0 if bump_flash[i] > 0.0 else 0.0
+		draw_texture(tex, Vector2(v.x - v.z, v.y - v.z - Art.BUMP_LIFT + sink))
 
 	for pad: Dictionary in pads:
 		var ptex := Art.spring_pad(pad["sprung"] > 0.0)

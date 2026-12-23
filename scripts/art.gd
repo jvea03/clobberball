@@ -421,22 +421,24 @@ static func _body(img: Image, species: String, kit: Array, role: int, f: String,
 			lift_b = 1
 		"kick":
 			a = 4; b = -1; lift_a = 2
+	var shorts := k2
+	var knee := sock if species == "baby" else skin
 	if f == "side":
 		if species == "fox":
 			_p(img, 1, 10, 3, 2, Color("#ec7f2f"))
 			_p(img, 0, 9, 2, 2, Color("#f7f4ea"))
-		_p(img, 6 + b, 15, 2, 3 - lift_b, sock)
+		_leg(img, 6 + b, lift_b, knee.darkened(0.15), sock.darkened(0.15))
 		_p(img, 6 + b, 18 - lift_b, 3, 2, boot)
-		_p(img, 7 + a, 15, 2, 3 - lift_a, sock)
+		_leg(img, 7 + a, lift_a, knee, sock)
 		_p(img, 7 + a, 18 - lift_a, 3, 2, boot)
 	else:
-		_p(img, 5, 15, 2, 3 - lift_a, sock)
+		_leg(img, 5, lift_a, knee, sock)
 		_p(img, 5, 18 - lift_a, 3, 2, boot)
-		_p(img, 9, 15, 2, 3 - lift_b, sock)
+		_leg(img, 9, lift_b, knee, sock)
 		_p(img, 8, 18 - lift_b, 3, 2, boot)
 	# torso
 	_p(img, 5, 9, 6, 5, k1)
-	_p(img, 5, 14, 6, 1, k2)
+	_p(img, 5, 13, 6, 2, shorts)
 	_p(img, 5, 11, 6, 1, k2)
 	if species == "baby":
 		# Chunky: a round belly, a big nappy and chubby legs.
@@ -475,6 +477,12 @@ static func _body(img: Image, species: String, kit: Array, role: int, f: String,
 		_p(img, 7, 11, 2, 1, gold)
 	elif role == Player.Role.CAPTAIN:
 		_p(img, 6, 9, 1, 3, Color("#ffe14d"))
+
+
+## Bare knee above the sock; a lifted foot shortens the sock.
+static func _leg(img: Image, x: int, lift: int, knee: Color, sock: Color) -> void:
+	_p(img, x, 15, 2, 1, knee)
+	_p(img, x, 16, 2, maxi(0, 2 - lift), sock)
 
 
 ## Side-on slide tackle facing right. Frame 0 is dropping down (also used for
@@ -712,13 +720,15 @@ static func _from_rows(key: String, rows: Array, pal: Dictionary, outline := tru
 
 
 static func ball(frame: int) -> ImageTexture:
-	var w := Color("#f7f7f2")
-	var s := Color("#c9c9d6")
-	var k := Color("#2a2233")
-	var pal := {"w": w, "s": s, "k": k}
-	if frame % 2 == 0:
-		return _from_rows("ball0", [".wwww.", "wwkkww", "wwkkws", "kwwwwk", "swwkws", ".ssss."], pal)
-	return _from_rows("ball1", [".wwww.", "kwwwwk", "wwwkks", "wkwkks", "skwwws", ".ssss."], pal)
+	var f := posmod(frame, 4)
+	var pal := {"h": Color("#ffffff"), "w": Color("#eeeef4"), "s": Color("#b9b9cc"), "k": Color("#2a2233")}
+	var frames := [
+		[".hhww.", "hhkkww", "hwkkws", "kwwwwk", "swwkss", ".sssk."],
+		[".hhwk.", "hhwwkk", "kwwwws", "kkwkks", "wwwkks", ".swss."],
+		[".kkww.", "hhwkww", "hwwwkk", "wkkwks", "swkkss", ".ssss."],
+		[".hhww.", "kkwwww", "kwkkws", "wwkkws", "kwwwsk", ".ksss."],
+	]
+	return _from_rows("ball%d" % f, frames[f], pal)
 
 
 static func shadow(wide := 12) -> ImageTexture:
@@ -761,17 +771,19 @@ static func ring(col: Color) -> ImageTexture:
 
 static func crate() -> ImageTexture:
 	return _from_rows("crate", [
-		"wwwwwwwwww",
-		"wyyyyyyyyw",
-		"wyyddddyyw",
-		"wyydyyddyw",
-		"wyyyyyddyw",
-		"wyyyyddyyw",
-		"wyyyddyyyw",
-		"wyyyyyyyyw",
-		"wyyyddyyyw",
-		"wwwwwwwwww",
-	], {"w": Color("#fff4c2"), "y": Color("#f2a93b"), "d": Color("#fff4c2")})
+		".llllllll.",
+		"llllllllll",
+		"boooooooob",
+		"oooqqqqooo",
+		"ooqqooqqoo",
+		"oooooqqooo",
+		"ooooqqoooo",
+		"oooooooooo",
+		"booooqqoob",
+		"dddddddddd",
+		"dddddddddd",
+	], {"l": Color("#ffe08a"), "o": Color("#f2a93b"), "d": Color("#b9701f"),
+		"q": Color("#fff8e0"), "b": Color("#8a4f14")})
 
 
 static func item_icon(kind: int) -> ImageTexture:
@@ -842,27 +854,47 @@ static func spring_pad(sprung: bool) -> ImageTexture:
 	], {"g": Color("#ffd23f"), "s": Color("#c9c9d6"), "d": Color("#7a5a14")})
 
 
+const BUMP_LIFT := 6   # how far a bumper's cap stands above the turf
+
+
 static func bumper(radius: int, col: Color) -> ImageTexture:
 	var key := "bump%d%s" % [radius, col.to_html()]
 	if _cache.has(key):
 		return _cache[key]
 	var size := radius * 2
-	var img := Image.create_empty(size, size, false, Image.FORMAT_RGBA8)
-	var dark := col.darkened(0.45)
-	var light := col.lightened(0.45)
-	for y in size:
+	var img := Image.create_empty(size, size + BUMP_LIFT, false, Image.FORMAT_RGBA8)
+	var dark := col.darkened(0.55)
+	for y in size + BUMP_LIFT:
 		for x in size:
-			var d := Vector2(x + 0.5 - radius, y + 0.5 - radius).length() / radius
-			if d > 1.0:
+			var px := x + 0.5 - radius
+			var cap := Vector2(px, y + 0.5 - radius).length() / radius
+			if cap <= 1.0:
+				var c := col
+				if cap > 0.9:
+					c = OUTLINE
+				elif cap > 0.72:
+					c = col.lightened(0.15) if y < radius else col.darkened(0.2)
+				elif cap > 0.6:
+					c = dark
+				else:
+					# Domed centre, lit from the top-left.
+					var lit := Vector2(px + radius * 0.22, y + 0.5 - radius * 0.76).length() / radius
+					c = col.lightened(clampf(0.75 - lit * 1.1, 0.0, 0.7))
+				img.set_pixel(x, y, c)
 				continue
-			var c := col
-			if d > 0.82:
-				c = dark
-			elif d < 0.3:
-				c = light
-			elif d < 0.45:
-				c = dark
-			img.set_pixel(x, y, c)
+			# Side wall: anything within the cap once shifted up by the lift.
+			var below := Vector2(px, y + 0.5 - radius - BUMP_LIFT).length() / radius
+			var span := sqrt(maxf(0.0, 1.0 - (px / radius) * (px / radius))) * radius
+			if below <= 1.0 or (y >= radius and y + 0.5 <= radius + BUMP_LIFT + span):
+				var w := dark.lightened(clampf(0.25 - (px / radius + 0.4) * 0.3, 0.0, 0.3))
+				if y + 1.5 > radius + BUMP_LIFT + span:
+					w = OUTLINE
+				img.set_pixel(x, y, w)
+	# Studs round the rim and a glint on the dome.
+	for i in 8:
+		var at := Vector2.from_angle(TAU * i / 8.0) * radius * 0.81 + Vector2(radius, radius)
+		img.fill_rect(Rect2i(int(at.x) - 1, int(at.y) - 1, 2, 2), Color("#fff8e0"))
+	img.fill_rect(Rect2i(int(radius * 0.68), int(radius * 0.62), 3, 2), Color.WHITE)
 	var tex := ImageTexture.create_from_image(img)
 	_cache[key] = tex
 	return tex
@@ -910,17 +942,20 @@ static func _pitch_details(img: Image, a: Dictionary, mx: int, top: int, W: int,
 					img.set_pixel(x + 3, y - 2, Color("#f7f4ea"))
 					img.set_pixel(x + 3, y - 1, Color("#ffd23f") if rng.randf() < 0.5 else Color("#f7f4ea"))
 		"NEON DOCK":
-			# A faint glowing court grid under the paint.
-			var grid := Color(line, 0.07)
+			# A faint glowing court grid under the paint. It goes on its own layer and
+			# is blended in: fill_rect on the turf itself would punch see-through holes.
+			var glow := Image.create_empty(W, H, false, Image.FORMAT_RGBA8)
+			var grid := Color(line, 0.09)
 			for gx in range(19, W, 38):
-				img.fill_rect(Rect2i(mx + gx, top, 1, H), grid)
+				glow.fill_rect(Rect2i(gx, 0, 1, H), grid)
 			for gy in range(20, H, 40):
-				img.fill_rect(Rect2i(mx, top + gy, W, 1), grid)
+				glow.fill_rect(Rect2i(0, gy, W, 1), grid)
 			for n in 40:
-				var x := mx + 19 + 38 * rng.randi_range(0, W / 38 - 1)
-				var y := top + 20 + 40 * rng.randi_range(0, H / 40 - 1)
-				img.fill_rect(Rect2i(x - 1, y - 1, 3, 3), Color(line, 0.12))
-				img.set_pixel(x, y, Color(line, 0.35))
+				var x := 19 + 38 * rng.randi_range(0, W / 38 - 1)
+				var y := 20 + 40 * rng.randi_range(0, H / 40 - 1)
+				glow.fill_rect(Rect2i(x - 1, y - 1, 3, 3), Color(line, 0.16))
+				glow.set_pixel(x, y, Color(line, 0.5))
+			img.blend_rect(glow, Rect2i(0, 0, W, H), Vector2i(mx, top))
 		"FURNACE FLATS":
 			# Baked cracks with embers glowing in a few of them.
 			var crack := (a["grass"][0] as Color).darkened(0.35)
