@@ -105,13 +105,24 @@ func _start_match() -> void:
 
 func _on_finished(res: Dictionary) -> void:
 	result = res
+	var won: bool = res["score"][0] > res["score"][1]
+	if won and mode == 0:
+		_arcade_win("d%d" % difficulty)
 	if mode == 3 and cup != null:
 		var sc: Array = res["score"]
 		result["cup_round"] = cup.round_name()
 		cup.record(sc[0], sc[1], res.get("overtime", false))
+		if won:
+			_arcade_win("cup" if cup.won() else "final")
 	_close_game()
 	screen = Screen.RESULT
 	row = 0
+
+
+## Remembers a win where the Little Guy Arcade page (same site) looks for it, to give out stars.
+func _arcade_win(key: String) -> void:
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("try{const w=JSON.parse(localStorage.getItem('lga-clob')||'{}');w['%s']=1;localStorage.setItem('lga-clob',JSON.stringify(w))}catch(e){}" % key, true)
 
 
 func _on_quit() -> void:
